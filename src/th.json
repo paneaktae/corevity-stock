@@ -1195,5 +1195,17 @@
   "This quotation has an invoice. Delete the invoice first.": "ใบเสนอราคานี้มีใบแจ้งหนี้อยู่ ต้องลบใบแจ้งหนี้ก่อน",
   "Bank account name": "ชื่อบัญชีธนาคาร",
   "Bank account number": "เลขที่บัญชีธนาคาร",
-  "shown on invoices only": "แสดงเฉพาะในใบแจ้งหนี้"
+  "shown on invoices only": "แสดงเฉพาะในใบแจ้งหนี้",
+  "Payment slips": "สลิป / หลักฐานการชำระเงิน",
+  "Attach slip": "แนบสลิป",
+  "Uploading…": "กำลังอัปโหลด…",
+  "Remove slip": "ลบสลิป",
+  "Remove this slip from the invoice?": "ลบสลิปนี้ออกจากใบแจ้งหนี้?",
+  "You can attach up to 5 files per invoice. Files left:": "แนบได้สูงสุด 5 ไฟล์ต่อใบแจ้งหนี้ เหลือได้อีก:",
+  "Each file must be 10 MB or smaller.": "แต่ละไฟล์ต้องไม่เกิน 10 MB",
+  "No slips yet. Attach transfer slips or receipts (JPG, PNG, WEBP or PDF, up to 10 MB each).": "ยังไม่มีสลิป แนบสลิปโอนเงินหรือใบเสร็จได้ (JPG, PNG, WEBP หรือ PDF ไฟล์ละไม่เกิน 10 MB)",
+  "Choose a slip file to attach.": "เลือกไฟล์สลิปที่จะแนบ",
+  "Only JPEG, PNG, WEBP and PDF files can be attached.": "แนบได้เฉพาะไฟล์ JPEG, PNG, WEBP และ PDF",
+  "An invoice can have at most 5 attachments. Remove one first.": "ใบแจ้งหนี้แนบไฟล์ได้สูงสุด 5 ไฟล์ ลบไฟล์เดิมออกก่อน",
+  "Attachment not found.": "ไม่พบไฟล์แนบ"
 }

@@ -2611,6 +2611,47 @@ describe('invoice workflow', () => {
     expect((await stock(item.id))?.status).toBe('AVAILABLE');
   });
 
+  it('attaches up to 5 slips to an invoice and removes them with the invoice', async () => {
+    const buyer = await customer();
+    const item = await product('Invoice Slips');
+    const invoice = await invoiceFor((await quoteFor(buyer.id, [item.id])).id);
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]);
+    const pdf = new TextEncoder().encode('%PDF-1.4 slip') as Uint8Array<ArrayBuffer>;
+    const upload = (bytes: Uint8Array<ArrayBuffer>, name: string, type = 'application/octet-stream') => {
+      const form = new FormData();
+      form.append('file', new Blob([bytes], { type }), name);
+      return mf.dispatchFetch(`http://localhost/api/invoices/${invoice.id}/attachments`, { method: 'POST', body: form });
+    };
+    expect((await upload(new TextEncoder().encode('<html>') as Uint8Array<ArrayBuffer>, 'fake.png', 'image/png')).status).toBe(422);
+    const first = await upload(png, 'สลิปโอน 1.png');
+    expect(first.status).toBe(201);
+    const slip = (await first.json()) as { id: string; mimeType: string; fileName: string };
+    expect(slip.mimeType).toBe('image/png');
+    expect(slip.fileName).toBe('สลิปโอน 1.png');
+    for (let i = 2; i <= 5; i += 1) expect((await upload(i % 2 ? png : pdf, `slip-${i}`)).status).toBe(201);
+    const sixth = await upload(png, 'slip-6.png');
+    expect(sixth.status).toBe(409);
+    const saved = await json<Invoice>(await request(`/invoices/${invoice.id}`));
+    expect(saved.attachments).toHaveLength(5);
+    expect(saved.attachments[1].mimeType).toBe('application/pdf');
+
+    const view = await mf.dispatchFetch(`http://localhost/api/invoices/${invoice.id}/attachments/${slip.id}`);
+    expect(view.status).toBe(200);
+    expect(view.headers.get('Content-Type')).toBe('image/png');
+    expect(new Uint8Array(await view.arrayBuffer())).toEqual(png);
+    expect((await request(`/invoices/${invoice.id}/attachments/${slip.id}`, 'DELETE')).status).toBe(200);
+    expect((await mf.dispatchFetch(`http://localhost/api/invoices/${invoice.id}/attachments/${slip.id}`)).status).toBe(404);
+    expect((await upload(png, 'replacement.png')).status).toBe(201);
+
+    const remaining = (await json<Invoice>(await request(`/invoices/${invoice.id}`))).attachments;
+    expect((await request(`/invoices/${invoice.id}`, 'DELETE')).status).toBe(200);
+    const db = await mf.getD1Database('DB');
+    expect((await db.prepare('SELECT COUNT(*) AS n FROM invoice_attachments WHERE invoice_id=?').bind(invoice.id).first<{ n: number }>())?.n).toBe(0);
+    const bucket = await mf.getR2Bucket('PRODUCT_IMAGES');
+    for (const attachment of remaining)
+      expect(await bucket.head(`invoices/${invoice.id}/attachments/${attachment.id}`)).toBeNull();
+  });
+
   it('does not invoice cancelled quotations', async () => {
     const buyer = await customer();
     const item = await product('Invoice Cancelled Quote');

@@ -618,7 +618,8 @@ app.post('/expenses/:id/allocations', async (c) => {
   return c.json({ success: true, totalThb: fromMinor(total), allocations: ids.map((productId, index) => ({ productId, amountThb: fromMinor(amounts[index]) })) });
 });
 
-function attachmentMime(bytes: Uint8Array) {
+/** Detects JPEG/PNG/WEBP/PDF from file bytes (never trusts the browser's type). */
+export function attachmentMime(bytes: Uint8Array) {
   if (bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return 'image/jpeg';
   if ([137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => bytes[index] === value)) return 'image/png';
   if (new TextDecoder().decode(bytes.slice(0, 4)) === 'RIFF' && new TextDecoder().decode(bytes.slice(8, 12)) === 'WEBP') return 'image/webp';

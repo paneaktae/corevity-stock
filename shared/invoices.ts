@@ -63,6 +63,16 @@ export const invoiceUpdateInput = z
   });
 export type InvoiceUpdateInput = z.infer<typeof invoiceUpdateInput>;
 
+export const invoiceAttachmentLimit = 5;
+export const invoiceAttachmentMaxBytes = 10 * 1024 * 1024;
+export type InvoiceAttachment = {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  createdBy: string;
+  createdAt: string;
+};
 export type InvoiceItem = {
   id: string;
   productId: string | null;
@@ -119,6 +129,8 @@ export type Invoice = {
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+  /** Payment slips and other evidence (max {@link invoiceAttachmentLimit}). */
+  attachments: InvoiceAttachment[];
   history: {
     id: string;
     fromStatus: InvoiceStatus | null;

@@ -1,7 +1,9 @@
 import { Suspense, lazy, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, FileText, Search, Trash2 } from 'lucide-react';
+import { ArrowLeft, FileText, Paperclip, Search, Trash2, Upload } from 'lucide-react';
 import {
+  invoiceAttachmentLimit,
+  invoiceAttachmentMaxBytes,
   invoiceStatuses,
   invoiceTransitions,
   type Invoice,
@@ -200,6 +202,76 @@ export function InvoiceCreate() {
   </>;
 }
 
+function fileSize(bytes: number) {
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+/** Payment slips attached to an invoice as evidence (max 5). */
+function InvoiceSlips({ invoice, onChange }: { invoice: Invoice; onChange: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const remaining = invoiceAttachmentLimit - invoice.attachments.length;
+  async function upload(files: FileList | null) {
+    if (!files?.length) return;
+    setError('');
+    const chosen = [...files];
+    if (chosen.length > remaining) {
+      setError(`${t('You can attach up to 5 files per invoice. Files left:')} ${remaining}`);
+      return;
+    }
+    const tooBig = chosen.find((file) => file.size > invoiceAttachmentMaxBytes);
+    if (tooBig) {
+      setError(`${tooBig.name}: ${t('Each file must be 10 MB or smaller.')}`);
+      return;
+    }
+    setBusy(true);
+    try {
+      for (const file of chosen) {
+        const form = new FormData();
+        form.append('file', file);
+        await api(`/invoices/${invoice.id}/attachments`, { method: 'POST', body: form });
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+      onChange();
+    }
+  }
+  async function remove(attachmentId: string, name: string) {
+    if (!window.confirm(`${name}\n\n${t('Remove this slip from the invoice?')}`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/invoices/${invoice.id}/attachments/${attachmentId}`, { method: 'DELETE' });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+      onChange();
+    }
+  }
+  return <section className="invoice-slips">
+    <div className="section-heading"><h3><Paperclip size={16} />{t('Payment slips')} <small>{invoice.attachments.length}/{invoiceAttachmentLimit}</small></h3>
+      <label className={`button${busy || remaining <= 0 ? ' disabled' : ''}`}>
+        <Upload size={16} />{busy ? t('Uploading…') : t('Attach slip')}
+        <input type="file" hidden multiple accept="image/jpeg,image/png,image/webp,application/pdf" disabled={busy || remaining <= 0} onChange={(e) => { void upload(e.target.files); e.target.value = ''; }} />
+      </label>
+    </div>
+    <ErrorBox message={error} />
+    {invoice.attachments.length ? <div className="invoice-slip-grid">{invoice.attachments.map((attachment) => {
+      const url = `/api/invoices/${invoice.id}/attachments/${attachment.id}`;
+      return <div className="invoice-slip" key={attachment.id}>
+        <a href={url} target="_blank" rel="noreferrer" className="invoice-slip-preview" title={attachment.fileName}>
+          {attachment.mimeType.startsWith('image/') ? <img src={url} alt={attachment.fileName} loading="lazy" /> : <span><FileText size={28} />PDF</span>}
+        </a>
+        <div className="invoice-slip-meta"><strong title={attachment.fileName}>{attachment.fileName}</strong><small>{fileSize(attachment.fileSize)} · {date(attachment.createdAt)}</small></div>
+        <button type="button" className="icon-button danger" aria-label={t('Remove slip')} disabled={busy} onClick={() => void remove(attachment.id, attachment.fileName)}><Trash2 size={15} /></button>
+      </div>;
+    })}</div> : <p className="muted">{t('No slips yet. Attach transfer slips or receipts (JPG, PNG, WEBP or PDF, up to 10 MB each).')}</p>}
+  </section>;
+}
+
 const PdfPreview = lazy(() => import('../components/QuotationPdf'));
 export function InvoicePage() {
   const { id } = useParams();
@@ -286,6 +358,7 @@ export function InvoicePage() {
       </div>
       {([['Payment terms', invoice.paymentTerms, invoice.paymentTermsEn], ['Warranty terms', invoice.warrantyTerms, invoice.warrantyTermsEn]] as const).map(([label, thai, english]) => <BilingualTermText key={label} label={label} thai={thai} english={english} />)}
       {invoice.notes && <div className="quotation-detail-term"><strong>{t('Additional notes')}</strong><p>{invoice.notes}</p></div>}
+      <InvoiceSlips invoice={invoice} onChange={reload} />
       <div className="quotation-status-actions"><h3>{t('Change status')}</h3>
         {nextStatuses.length ? <div>{nextStatuses.map((next) => <button key={next} type="button" className={next === 'CANCELLED' ? 'danger' : next === 'ISSUED' ? '' : 'primary'} disabled={busy} onClick={() => void changeStatus(next)}>{t(actionLabels[next])}</button>)}</div> : <p className="muted">{t(invoice.status === 'PAYMENT_COMPLETE' ? 'Paid in full. The products are marked sold.' : 'This invoice is cancelled.')}</p>}
         <small>{t('Deposit complete reserves the products for this customer. Payment complete marks them sold.')}</small>

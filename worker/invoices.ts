@@ -5,8 +5,11 @@ import type { AppEnv } from './auth';
 import {
   invoiceStatuses,
   invoiceTransitions,
+  invoiceAttachmentLimit,
+  invoiceAttachmentMaxBytes,
   invoiceUpdateInput,
   type Invoice,
+  type InvoiceAttachment,
   type InvoiceItem,
   type InvoiceListItem,
   type InvoiceStatus,
@@ -26,6 +29,7 @@ import {
   todayBangkok,
   type CompanyRow,
 } from './quotations';
+import { attachmentMime } from './finance';
 
 function fail(status: 404 | 409 | 422, message: string): never {
   throw new HTTPException(status, { message });
@@ -181,6 +185,7 @@ function toInvoice(
   items: InvoiceItemRow[],
   history: Invoice['history'],
   profile: CompanyRow | null,
+  attachments: InvoiceAttachment[] = [],
 ): Invoice {
   return {
     id: row.id,
@@ -224,6 +229,7 @@ function toInvoice(
     createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    attachments,
     history,
   };
 }
@@ -235,7 +241,7 @@ async function getInvoice(database: D1Database, invoiceId: string) {
     .bind(invoiceId)
     .first<InvoiceRow>();
   if (!row) fail(404, 'Invoice not found.');
-  const [items, history, profile] = await Promise.all([
+  const [items, history, profile, attachments] = await Promise.all([
     database
       .prepare(
         'SELECT ii.*,p.status AS product_status,p.target_body_part AS product_spec,r.customer_id AS reserved_for FROM invoice_items ii LEFT JOIN products p ON p.id=ii.product_id LEFT JOIN reservations r ON r.product_id=ii.product_id WHERE ii.invoice_id=? ORDER BY ii.sort_order,ii.rowid',
@@ -249,11 +255,17 @@ async function getInvoice(database: D1Database, invoiceId: string) {
       .bind(invoiceId)
       .all<Invoice['history'][number]>(),
     companyRow(database),
+    database
+      .prepare(
+        'SELECT id,file_name AS fileName,mime_type AS mimeType,file_size AS fileSize,created_by AS createdBy,created_at AS createdAt FROM invoice_attachments WHERE invoice_id=? ORDER BY created_at,id',
+      )
+      .bind(invoiceId)
+      .all<InvoiceAttachment>(),
   ]);
   return {
     row,
     items: items.results,
-    invoice: toInvoice(row, items.results, history.results, profile),
+    invoice: toInvoice(row, items.results, history.results, profile, attachments.results),
   };
 }
 async function reserveInvoiceNumber(database: D1Database, year: number) {
@@ -779,6 +791,12 @@ invoiceRoutes.delete('/:id', async (c) => {
   const { row, items } = await getInvoice(database, invoiceId);
   if (row.status === 'PAYMENT_COMPLETE')
     fail(409, 'Paid invoices cannot be deleted because the products are sold on them.');
+  const attachmentKeys = (
+    await database
+      .prepare('SELECT r2_key FROM invoice_attachments WHERE invoice_id=?')
+      .bind(invoiceId)
+      .all<{ r2_key: string }>()
+  ).results.map((attachment) => attachment.r2_key);
   const email = authEmail(c);
   const now = timestamp();
   // Everything before the delete only runs while the invoice is still in the status read above.
@@ -811,11 +829,98 @@ invoiceRoutes.delete('/:id', async (c) => {
   if (!deleted?.meta.changes)
     fail(409, 'The invoice status changed. Refresh and try again.');
   await Promise.all(
-    items
-      .map((item) => item.image_key_snapshot)
+    [...items.map((item) => item.image_key_snapshot), ...attachmentKeys]
       .filter(Boolean)
       .map((key) => c.env.PRODUCT_IMAGES.delete(key)),
   );
+  return c.json({ ok: true });
+});
+
+/** Attaches a payment slip or other evidence (JPEG/PNG/WEBP/PDF, max 10 MB, max 5 per invoice). */
+invoiceRoutes.post('/:id/attachments', async (c) => {
+  const database = c.env.DB;
+  const invoiceId = c.req.param('id');
+  const { row } = await getInvoice(database, invoiceId);
+  const form = await c.req.formData();
+  const value = form.get('file');
+  if (!value || typeof value === 'string') fail(422, 'Choose a slip file to attach.');
+  const file = value as File;
+  if (!file.size || file.size > invoiceAttachmentMaxBytes)
+    fail(422, 'Each file must be 10 MB or smaller.');
+  const bytes = await file.arrayBuffer();
+  const mime = attachmentMime(new Uint8Array(bytes));
+  if (!mime) fail(422, 'Only JPEG, PNG, WEBP and PDF files can be attached.');
+  const count = await database
+    .prepare('SELECT COUNT(*) AS total FROM invoice_attachments WHERE invoice_id=?')
+    .bind(invoiceId)
+    .first<{ total: number }>();
+  if ((count?.total ?? 0) >= invoiceAttachmentLimit)
+    fail(409, 'An invoice can have at most 5 attachments. Remove one first.');
+  const attachmentId = id();
+  const key = `invoices/${invoiceId}/attachments/${attachmentId}`;
+  // Drop control characters from the browser-supplied name.
+  const fileName = [...file.name].filter((char) => char.charCodeAt(0) >= 32).join('').slice(0, 250) || 'slip';
+  const now = timestamp();
+  const email = authEmail(c);
+  await c.env.PRODUCT_IMAGES.put(key, bytes, { httpMetadata: { contentType: mime } });
+  try {
+    await database.batch([
+      database
+        .prepare(
+          'INSERT INTO invoice_attachments(id,invoice_id,r2_key,file_name,mime_type,file_size,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)',
+        )
+        .bind(attachmentId, invoiceId, key, fileName, mime, file.size, email, now),
+      activity(database, 'invoice', invoiceId, 'attachment_added', `Slip attached to invoice ${row.invoice_number}: ${fileName}`, email, now),
+    ]);
+  } catch (error) {
+    await c.env.PRODUCT_IMAGES.delete(key);
+    const message =
+      error instanceof Error
+        ? `${error.message} ${error.cause instanceof Error ? error.cause.message : ''}`
+        : '';
+    if (/attachment limit/i.test(message))
+      fail(409, 'An invoice can have at most 5 attachments. Remove one first.');
+    if (/FOREIGN KEY/i.test(message)) fail(404, 'Invoice not found.');
+    throw error;
+  }
+  const attachment: InvoiceAttachment = { id: attachmentId, fileName, mimeType: mime, fileSize: file.size, createdBy: email, createdAt: now };
+  return c.json(attachment, 201);
+});
+invoiceRoutes.get('/:id/attachments/:attachmentId', async (c) => {
+  const attachment = await c.env.DB.prepare(
+    'SELECT r2_key,mime_type,file_name FROM invoice_attachments WHERE id=? AND invoice_id=?',
+  )
+    .bind(c.req.param('attachmentId'), c.req.param('id'))
+    .first<{ r2_key: string; mime_type: string; file_name: string }>();
+  if (!attachment) fail(404, 'Attachment not found.');
+  const object = await c.env.PRODUCT_IMAGES.get(attachment.r2_key);
+  if (!object) fail(404, 'Attachment file is missing.');
+  const disposition = c.req.query('download') ? 'attachment' : 'inline';
+  return new Response(object.body, {
+    headers: {
+      'Content-Type': attachment.mime_type,
+      'Content-Disposition': `${disposition}; filename*=UTF-8''${encodeURIComponent(attachment.file_name)}`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+});
+invoiceRoutes.delete('/:id/attachments/:attachmentId', async (c) => {
+  const database = c.env.DB;
+  const invoiceId = c.req.param('id');
+  const { row } = await getInvoice(database, invoiceId);
+  const attachment = await database
+    .prepare('SELECT id,r2_key,file_name FROM invoice_attachments WHERE id=? AND invoice_id=?')
+    .bind(c.req.param('attachmentId'), invoiceId)
+    .first<{ id: string; r2_key: string; file_name: string }>();
+  if (!attachment) fail(404, 'Attachment not found.');
+  const email = authEmail(c);
+  const now = timestamp();
+  await database.batch([
+    database.prepare('DELETE FROM invoice_attachments WHERE id=?').bind(attachment.id),
+    activity(database, 'invoice', invoiceId, 'attachment_removed', `Slip removed from invoice ${row.invoice_number}: ${attachment.file_name}`, email, now),
+  ]);
+  await c.env.PRODUCT_IMAGES.delete(attachment.r2_key);
   return c.json({ ok: true });
 });
 

@@ -275,6 +275,16 @@ export const invoiceItems = sqliteTable('invoice_items', {
   lineTotalMinor: integer('line_total_minor').notNull(),
   sortOrder: integer('sort_order').notNull(),
 });
+export const invoiceAttachments = sqliteTable('invoice_attachments', {
+  id: text('id').primaryKey(),
+  invoiceId: text('invoice_id').notNull(),
+  r2Key: text('r2_key').notNull().unique(),
+  fileName: text('file_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  fileSize: integer('file_size').notNull(),
+  createdBy: text('created_by').notNull(),
+  createdAt: text('created_at').notNull(),
+});
 export const invoiceStatusHistory = sqliteTable('invoice_status_history', {
   id: text('id').primaryKey(),
   invoiceId: text('invoice_id').notNull(),
