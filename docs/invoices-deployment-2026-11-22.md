@@ -115,3 +115,20 @@ User requested "Back up and deploy".
 - Verified live: custom domain serves `index-DK2qEYuX.js` (matches `dist/client`) and
   `QuotationPdf-BfxjqVhY.js` (has the bank account rows); anonymous `/api/quotation-settings` 401.
 - To do by the user: fill in the bank account name and number in Settings › Quotations.
+
+## Follow-up 2026-11-29: payment slips on invoices (497a49e)
+
+User requested "Back up and deploy".
+
+- D1 backup: `output/d1-backup-2026-11-29-pre-0047.sql` (local, gitignored; 3.0 MB).
+- Remote D1: applied `0047_invoice_attachments.sql` only — table `invoice_attachments` (cascade with
+  the invoice), index, and trigger `invoice_attachments_limit` (max 5 per invoice). Existing data
+  intact (204 products, 4 quotations, 2 invoices).
+- API: `POST/GET/DELETE /api/invoices/:id/attachments[/:attachmentId]` — JPEG/PNG/WEBP/PDF detected
+  from bytes, 10 MB max, R2 key `invoices/<id>/attachments/<id>`, served `private, no-store` +
+  `nosniff`. Deleting an invoice removes its slip files. Invoice page: Payment slips section.
+- Checks: `npm run check`, 224 tests; upload (TH file name, PNG + PDF), limit message and delete tried
+  locally.
+- Worker `2d2d7373` → `51978113-d14e-4ef2-8791-bf0e548f0e90`; no secret or var changes.
+- Verified live: custom domain serves `index-JbNxWZ5k.js` (matches `dist/client`, has the slips UI);
+  anonymous upload and view endpoints 401.
