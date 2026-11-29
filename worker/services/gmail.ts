@@ -1000,7 +1000,56 @@ export async function cleanupGmail(env: Bindings, time = Date.now()) {
 
 // Cron entry point: never throws, so other scheduled jobs keep running. Each step is isolated so a
 // failure in one (e.g. reclassify) can't silently skip LINE alerts or the health check after it.
-export async function maintainGmail(env: Bindings) {
+/** Automatic Gmail sync runs once a day, at or after this hour (Asia/Bangkok). */
+export const DAILY_SYNC_HOUR_BANGKOK = 8;
+const GMAIL_SCHEDULE_KEY = 'gmail_sync_schedule';
+type GmailSchedule = { lastDailyDate: string | null; catchUp: boolean };
+
+function bangkokParts(time: number) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Bangkok',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(time));
+  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  return { date: `${get('year')}-${get('month')}-${get('day')}`, hour: Number(get('hour')) };
+}
+
+/**
+ * Decides whether this 5-minute cron tick should touch Gmail: the first tick at
+ * or after 08:00 Bangkok each day, or any tick while a capped run still has
+ * mail left to fetch (catch-up). Every other tick does no Gmail work at all.
+ */
+export function gmailScheduleDecision(state: GmailSchedule, time: number) {
+  const { date, hour } = bangkokParts(time);
+  const daily = hour >= DAILY_SYNC_HOUR_BANGKOK && state.lastDailyDate !== date;
+  return { run: daily || state.catchUp, daily, date };
+}
+
+/** A run that used nearly its whole call budget, or an unfinished backfill, leaves work for the next tick. */
+export function gmailRunIncomplete(result: SyncResult | undefined) {
+  if (!result || result.status !== 'ok') return false;
+  return (result.apiCalls ?? 0) >= MAX_CALLS_PER_SYNC - 3 || result.backfillDone === false;
+}
+
+async function readGmailSchedule(env: Bindings): Promise<GmailSchedule> {
+  const row = await env.DB.prepare('SELECT value FROM settings WHERE key=?').bind(GMAIL_SCHEDULE_KEY).first<{ value: string }>();
+  try {
+    const parsed = JSON.parse(row?.value ?? '{}') as Partial<GmailSchedule>;
+    return { lastDailyDate: typeof parsed.lastDailyDate === 'string' ? parsed.lastDailyDate : null, catchUp: parsed.catchUp === true };
+  } catch {
+    return { lastDailyDate: null, catchUp: false };
+  }
+}
+
+export async function maintainGmail(env: Bindings, time = Date.now()) {
+  const schedule = await readGmailSchedule(env);
+  const decision = gmailScheduleDecision(schedule, time);
+  if (!decision.run) return { ran: false as const };
+  let syncResult: SyncResult | undefined;
   const step = async (name: string, run: () => Promise<unknown>) => {
     try {
       await run();
@@ -1014,11 +1063,21 @@ export async function maintainGmail(env: Bindings) {
       );
     }
   };
-  await step('sync', () => syncGmail(env, { trigger: 'cron' }));
+  await step('sync', async () => {
+    syncResult = await syncGmail(env, { trigger: 'cron' });
+  });
   await step('reclassify', () => reclassifyStoredEmails(env));
   await step('notify', () => processEmailNotifications(env));
   await step('health', () => checkGmailHealth(env));
   await step('cleanup', () => cleanupGmail(env));
+  const next: GmailSchedule = {
+    lastDailyDate: decision.daily ? decision.date : schedule.lastDailyDate,
+    catchUp: gmailRunIncomplete(syncResult),
+  };
+  await env.DB.prepare('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value')
+    .bind(GMAIL_SCHEDULE_KEY, JSON.stringify(next))
+    .run();
+  return { ran: true as const, daily: decision.daily, catchUp: next.catchUp };
 }
 
 // Watchdog: if the mailbox can't be read (revoked access, repeated errors), tell the admin on

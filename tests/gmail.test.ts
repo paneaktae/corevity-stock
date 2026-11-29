@@ -19,6 +19,9 @@ import {
   loadThread,
   syncGmail,
   type GmailMessage,
+  gmailRunIncomplete,
+  gmailScheduleDecision,
+  maintainGmail,
 } from '../worker/services/gmail';
 
 let mf: Miniflare;
@@ -805,3 +808,36 @@ describe('Unread emails per person', () => {
     expect(await (await call(colleague, '/unread')).json()).toEqual({ unread: 1 });
   });
 });
+
+describe('daily Gmail schedule', () => {
+  // 2026-11-29 07:55 and 08:05 in Bangkok (UTC+7).
+  const before8 = Date.parse('2026-11-29T00:55:00Z');
+  const after8 = Date.parse('2026-11-29T01:05:00Z');
+  const later = Date.parse('2026-11-29T05:00:00Z');
+
+  it('runs on the first tick at or after 08:00 Bangkok, once per day', () => {
+    expect(gmailScheduleDecision({ lastDailyDate: '2026-11-28', catchUp: false }, before8).run).toBe(false);
+    expect(gmailScheduleDecision({ lastDailyDate: '2026-11-28', catchUp: false }, after8)).toEqual({ run: true, daily: true, date: '2026-11-29' });
+    expect(gmailScheduleDecision({ lastDailyDate: '2026-11-29', catchUp: false }, later).run).toBe(false);
+    expect(gmailScheduleDecision({ lastDailyDate: null, catchUp: false }, later).daily).toBe(true);
+  });
+
+  it('keeps going on later ticks while a capped run has mail left', () => {
+    expect(gmailScheduleDecision({ lastDailyDate: '2026-11-29', catchUp: true }, later)).toEqual({ run: true, daily: false, date: '2026-11-29' });
+    expect(gmailRunIncomplete({ status: 'ok', imported: 30, customers: 0, apiCalls: 33, backfillDone: true })).toBe(true);
+    expect(gmailRunIncomplete({ status: 'ok', imported: 2, customers: 0, apiCalls: 4, backfillDone: false })).toBe(true);
+    expect(gmailRunIncomplete({ status: 'ok', imported: 2, customers: 0, apiCalls: 4, backfillDone: true })).toBe(false);
+    expect(gmailRunIncomplete({ status: 'error', imported: 0, customers: 0, apiCalls: 35 })).toBe(false);
+  });
+
+  it('does no Gmail work on ticks between daily runs', async () => {
+    await env.DB.prepare("INSERT INTO settings(key,value) VALUES('gmail_sync_schedule',?)")
+      .bind(JSON.stringify({ lastDailyDate: '2026-11-29', catchUp: false }))
+      .run();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    expect(await maintainGmail(env, later)).toEqual({ ran: false });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    fetchSpy.mockRestore();
+  });
+});
+

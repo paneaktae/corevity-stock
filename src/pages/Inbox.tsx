@@ -92,7 +92,7 @@ export function InboxPage() {
 
   const detailRef = useRef<EmailDetail | null>(null);
   detailRef.current = detail;
-  // The server checks Gmail every 5 minutes; pick up its results without a manual reload.
+  // The server checks Gmail once a day (08:00 Bangkok) or on "Check now"; pick up results without a reload.
   const connected = Boolean(status?.connected);
   useEffect(() => {
     if (!connected) return;
@@ -101,7 +101,7 @@ export function InboxPage() {
       refresh();
       refreshStatus();
     };
-    const timer = window.setInterval(tick, 60_000);
+    const timer = window.setInterval(tick, 5 * 60_000);
     document.addEventListener('visibilitychange', tick);
     return () => {
       window.clearInterval(timer);
@@ -188,7 +188,7 @@ export function InboxPage() {
         title={t('Email inbox')}
         subtitle={
           status?.mailbox
-            ? `${status.email || status.mailbox} · ${t('Checked every 5 minutes')} · ${t('Last checked')} ${when(status.lastSyncAt)}${status.connected && !status.backfillDone ? ` · ${t('Loading the last 90 days…')}` : ''}`
+            ? `${status.email || status.mailbox} · ${t('Checked daily at 08:00')} · ${t('Last checked')} ${when(status.lastSyncAt)}${status.connected && !status.backfillDone ? ` · ${t('Loading the last 90 days…')}` : ''}`
             : t('Company Gmail inbox')
         }
         action={

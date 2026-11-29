@@ -1258,5 +1258,9 @@
   "mentioned you": "กล่าวถึงคุณ",
   "Messenger": "Messenger",
   "Website visitor": "ผู้เข้าชมเว็บไซต์",
-  "Messenger is a shared inbox; open a conversation there to clear it.": "Messenger เป็นกล่องข้อความรวมของทีม เปิดบทสนทนาใน Messenger Inbox เพื่อเคลียร์รายการ"
+  "Messenger is a shared inbox; open a conversation there to clear it.": "Messenger เป็นกล่องข้อความรวมของทีม เปิดบทสนทนาใน Messenger Inbox เพื่อเคลียร์รายการ",
+  "Checked daily at 08:00": "ตรวจอัตโนมัติวันละครั้ง 08:00 น.",
+  "Gmail connected. New emails are checked once a day at 08:00.": "เชื่อม Gmail แล้ว ระบบจะตรวจอีเมลใหม่วันละครั้งเวลา 08:00 น.",
+  "Checks Inbox and Junk/Spam automatically once a day at 08:00 (Bangkok). Use Check now in the Inbox to check sooner.": "ตรวจกล่องจดหมายและ Junk/Spam อัตโนมัติวันละครั้งเวลา 08:00 น. (เวลาไทย) ถ้าต้องการเร็วกว่านั้น กด \"ตรวจเมลตอนนี้\" ในหน้ากล่องอีเมล",
+  "No checks recorded yet. The next automatic check runs at 08:00 (Bangkok).": "ยังไม่มีประวัติ การตรวจอัตโนมัติรอบถัดไปคือ 08:00 น. (เวลาไทย)"
 }

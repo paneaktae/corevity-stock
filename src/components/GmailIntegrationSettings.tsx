@@ -21,7 +21,7 @@ type GmailStatus = {
 };
 
 const outcomes: Record<string, [string, boolean]> = {
-  connected: ['Gmail connected. New emails are checked every 5 minutes.', true],
+  connected: ['Gmail connected. New emails are checked once a day at 08:00.', true],
   cancelled: ['Gmail connection was cancelled.', false],
   'wrong-mailbox': ['Sign in with the company mailbox shown below, not a personal account.', false],
   'missing-permission': ['Google did not grant read access. Please connect again and allow access.', false],
@@ -73,7 +73,7 @@ export function GmailIntegrationSettings() {
         {t('Read-only access to the company mailbox. New emails that look like customers are sent to every salesperson with LINE connected.')}
       </p>
       <ul className="gmail-safety">
-        <li>{t('Checks Inbox and Junk/Spam automatically every 5 minutes.')}</li>
+        <li>{t('Checks Inbox and Junk/Spam automatically once a day at 08:00 (Bangkok). Use Check now in the Inbox to check sooner.')}</li>
         <li>{t('Re-checks the last 2 days every hour in case an email was missed.')}</li>
         <li>{t('Only emails that look like customers are kept. Ads, newsletters and notifications are not saved (they stay in Gmail).')}</li>
         <li>{t('If the mailbox cannot be read for 30 minutes, the administrator gets a LINE alert.')}</li>

@@ -61,7 +61,7 @@ export function GmailSyncLog() {
             </>
           )}
           {data.runs.length === 0 ? (
-            <p className="field-hint">{t('No checks recorded yet. The next automatic check appears within 5 minutes.')}</p>
+            <p className="field-hint">{t('No checks recorded yet. The next automatic check runs at 08:00 (Bangkok).')}</p>
           ) : (
             <div className="table-wrap">
               <table>

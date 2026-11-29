@@ -172,7 +172,7 @@ function AppLayout() {
       document.removeEventListener('visibilitychange', update);
     };
   }, [location.pathname, location.search]);
-  // Emails this person has not opened in the CRM yet (the server syncs Gmail every 5 minutes).
+  // Emails this person has not opened in the CRM yet (the server syncs Gmail once a day).
   useEffect(() => {
     let mounted = true;
     let refreshing = false;
@@ -189,7 +189,7 @@ function AppLayout() {
       }
     };
     void refreshEmails();
-    const timer = window.setInterval(() => void refreshEmails(), 30_000);
+    const timer = window.setInterval(() => void refreshEmails(), 5 * 60_000);
     const update = () => void refreshEmails();
     window.addEventListener('corevity:email-read', update);
     document.addEventListener('visibilitychange', update);
