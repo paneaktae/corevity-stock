@@ -57,11 +57,11 @@ import './style.css';
 const MetaPage = lazy(() => import('./pages/Meta').then(module => ({ default: module.MetaPage })));
 const navigationGroups = [
   { label: 'Overview', items: [['/', 'Dashboard', LayoutDashboard]] },
+  { label: 'Finance', items: [['/finance', 'Finance', Wallet], ['/sales-summary', 'Sales summary', BarChart3], ['/expenses', 'Expenses', ReceiptText]] },
   { label: 'Products & inventory', items: [['/inventory', 'Inventory', Dumbbell], ['/catalogs', 'Catalogs', Share2], ['/equipment-guide', 'Equipment guide', BookOpenText]] },
   { label: 'Customers & sales', items: [['/customers', 'Customers', Users], ['/sales', 'Sales', Kanban], ['/quotations', 'Quotations', FileText], ['/invoices', 'Invoices', FileCheck], ['/followups', 'Follow-ups', CalendarClock], ['/calendar', 'Calendar & reminders', CalendarDays]] },
   { label: 'Tools', items: [['/chat', 'Team chat', MessageCircle], ['/catalog-chats', 'Customer chat', MessagesSquare], ['/inbox', 'Email inbox', Mail], ['/ai-search', 'AI product search', Sparkles], ['/news', 'News', Newspaper]] },
   { label: 'Meta / Facebook', items: [['/meta/inbox', 'Messenger Inbox', MessagesSquare], ['/meta/leads', 'Meta Leads', Users], ['/meta/ads', 'Ads Dashboard', LayoutDashboard], ['/meta/campaigns', 'Campaigns', FileText], ['/meta/insights', 'Page Insights', Globe2], ['/meta/content', 'Page Content', FileText], ['/meta/webhooks', 'Meta Webhooks', CalendarClock]] },
-  { label: 'Finance', items: [['/finance', 'Finance', Wallet], ['/sales-summary', 'Sales summary', BarChart3], ['/expenses', 'Expenses', ReceiptText]] },
   { label: 'Preferences', items: [['/settings', 'Settings', Settings]] },
 ] as const;
 const worldTimeZones = [
