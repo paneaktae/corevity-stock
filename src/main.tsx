@@ -53,6 +53,7 @@ import { CalendarPage } from './pages/Calendar';
 import { NewsPage } from './pages/News';
 import { api, useData } from './lib';
 import { getCatalogChatReadCursors } from './catalogChatRead';
+import { NotificationBell, type UnreadCustomerChat } from './components/NotificationBell';
 import './style.css';
 const MetaPage = lazy(() => import('./pages/Meta').then(module => ({ default: module.MetaPage })));
 const navigationGroups = [
@@ -102,7 +103,8 @@ function AppLayout() {
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [chatPopupOpen, setChatPopupOpen] = useState(false);
-  const [unreadCustomerChats, setUnreadCustomerChats] = useState(0);
+  const [unreadCustomerChatList, setUnreadCustomerChatList] = useState<UnreadCustomerChat[]>([]);
+  const unreadCustomerChats = unreadCustomerChatList.length;
   const [unreadEmails, setUnreadEmails] = useState(0);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -141,17 +143,17 @@ function AppLayout() {
       if (refreshing) return;
       refreshing = true;
       try {
-        const result = await api<{ threads: { id: string; lastMessageId: number; lastSender: 'VISITOR' | 'SALESPERSON' }[] }>('/catalog-chats');
+        const result = await api<{ threads: (UnreadCustomerChat & { lastSender: 'VISITOR' | 'SALESPERSON' })[] }>('/catalog-chats');
         if (!mounted) return;
         const cursors = getCatalogChatReadCursors();
         const activeThreadId = location.pathname === '/catalog-chats' && document.visibilityState === 'visible'
           ? new URLSearchParams(location.search).get('thread')
           : null;
-        setUnreadCustomerChats(result.threads.filter((thread) =>
+        setUnreadCustomerChatList(result.threads.filter((thread) =>
           thread.lastSender === 'VISITOR' &&
           thread.lastMessageId > (cursors[thread.id] ?? 0) &&
           thread.id !== activeThreadId,
-        ).length);
+        ));
       } catch {
         // Keep the rest of the workspace usable if the inbox is temporarily unavailable.
       } finally {
@@ -255,6 +257,7 @@ function AppLayout() {
             <span>{t('Internal workspace')}</span>
             <WorldClocks />
             <div className="topbar-actions">
+              <NotificationBell customerChats={unreadCustomerChatList} />
               <label className="language-picker">
                 <span>{t('Language')}</span>
                 <select

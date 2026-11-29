@@ -1250,5 +1250,13 @@
   "Sale price": "ราคาขาย",
   "Product profit uses each line price, before invoice discounts and charges. Allocated expenses come from Finance (repairs, transport, etc.).": "กำไรรายสินค้าคิดจากราคาขายแต่ละรายการ ก่อนหักส่วนลดท้ายบิลและไม่รวมค่าบริการ ค่าใช้จ่ายปันส่วนมาจากหน้าการเงิน (ค่าซ่อม ค่าขนส่ง ฯลฯ)",
   "Choose a valid date range.": "เลือกช่วงวันที่ให้ถูกต้อง",
-  "Sales amount": "ยอดขาย"
+  "Sales amount": "ยอดขาย",
+  "Notifications": "การแจ้งเตือน",
+  "unread": "รายการที่ยังไม่ได้อ่าน",
+  "Mark all as read": "อ่านทั้งหมดแล้ว",
+  "You are all caught up. Nothing unread.": "ไม่มีรายการที่ยังไม่ได้อ่าน",
+  "mentioned you": "กล่าวถึงคุณ",
+  "Messenger": "Messenger",
+  "Website visitor": "ผู้เข้าชมเว็บไซต์",
+  "Messenger is a shared inbox; open a conversation there to clear it.": "Messenger เป็นกล่องข้อความรวมของทีม เปิดบทสนทนาใน Messenger Inbox เพื่อเคลียร์รายการ"
 }

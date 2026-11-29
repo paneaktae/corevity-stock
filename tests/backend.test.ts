@@ -2680,6 +2680,31 @@ describe('invoice workflow', () => {
     expect((await request('/invoices', 'POST', { quotationId: quote.id })).status).toBe(409);
   });
 });
+describe('header notifications', () => {
+  it('lists unread team chat for the signed-in person, flags mentions, and marks all read', async () => {
+    const db = await mf.getD1Database('DB');
+    await request('/notifications/read-all', 'POST');
+    const empty = await json<{ counts: { teamChat: number }; items: unknown[] }>(await request('/notifications'));
+    expect(empty.counts.teamChat).toBe(0);
+    const now = new Date().toISOString();
+    await db.batch([
+      db.prepare("INSERT INTO chat_messages(request_id,sender_email,body,mentions,created_at) VALUES('n1','second@example.test','Stock check please','[]',?)").bind(now),
+      db.prepare("INSERT INTO chat_messages(request_id,sender_email,body,mentions,created_at) VALUES('n2','second@example.test','@tester can you call the buyer?',?,?)").bind(JSON.stringify([{ email: 'tester@example.test', token: '@tester' }]), now),
+      db.prepare("INSERT INTO chat_messages(request_id,sender_email,body,mentions,created_at) VALUES('n3','tester@example.test','My own message','[]',?)").bind(now),
+    ]);
+    const unread = await json<{ counts: { teamChat: number }; items: { type: string; body: string; mention?: boolean; link: string }[] }>(await request('/notifications'));
+    expect(unread.counts.teamChat).toBe(2);
+    const chat = unread.items.filter((item) => item.type === 'team_chat');
+    expect(chat.map((item) => item.body)).toEqual(['@tester can you call the buyer?', 'Stock check please']);
+    expect(chat[0].mention).toBe(true);
+    expect(chat[1].mention).toBe(false);
+    expect(chat[0].link).toBe('/chat');
+    expect((await request('/notifications/read-all', 'POST')).status).toBe(200);
+    const after = await json<{ counts: { teamChat: number; email: number } }>(await request('/notifications'));
+    expect(after.counts.teamChat).toBe(0);
+    expect(after.counts.email).toBe(0);
+  });
+});
 describe('AI response validation', () => {
   const valid = {
     descriptionTh: 'อุปกรณ์ฟิตเนส',

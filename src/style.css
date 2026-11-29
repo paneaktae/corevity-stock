@@ -4273,3 +4273,34 @@ html[data-theme='dark'] .report-table th { background: #15243a; }
 .report-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .report-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 @media (max-width: 900px) { .report-open-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.notification-bell { position: relative; }
+.notification-bell-button { position: relative; display: grid; place-items: center; width: 38px; min-height: 36px; padding: 0; border-radius: 10px; }
+.notification-bell-button.open { border-color: var(--brand-blue); color: var(--brand-blue); }
+.notification-bell-badge { position: absolute; top: -6px; right: -7px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #e11d48; color: #fff; font-size: 10px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }
+.notification-panel { position: absolute; top: calc(100% + 8px); right: 0; z-index: 60; width: min(380px, calc(100vw - 24px)); max-height: min(70vh, 560px); display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 18px 40px rgba(15, 23, 42, .18); overflow: hidden; }
+.notification-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+.notification-panel .link-button { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; min-height: 0; color: var(--brand-blue); font-size: 12px; font-weight: 600; cursor: pointer; }
+.notification-panel .link-button:disabled { color: var(--muted-text); cursor: default; }
+.notification-list { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; }
+.notification-list li button { display: flex; gap: 10px; width: 100%; padding: 10px 14px; border: 0; border-radius: 0; background: none; text-align: left; min-height: 0; color: inherit; }
+.notification-list li button:hover { background: var(--brand-soft); }
+.notification-icon { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; }
+.notification-icon.email { background: #e0ecff; color: #1d4f9c; }
+.notification-icon.team_chat { background: #ede9fe; color: #6d28d9; }
+.notification-icon.messenger { background: #dbeafe; color: #0866ff; }
+.notification-icon.customer_chat { background: #dcfce7; color: #166534; }
+html[data-theme='dark'] .notification-icon.email { background: #1b3150; color: #9cc3ff; }
+html[data-theme='dark'] .notification-icon.team_chat { background: #2e2350; color: #c4b5fd; }
+html[data-theme='dark'] .notification-icon.messenger { background: #172f55; color: #93c5fd; }
+html[data-theme='dark'] .notification-icon.customer_chat { background: #163a27; color: #8fe0ad; }
+.notification-text { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.notification-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.notification-title strong { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notification-mention { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 0 6px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 10px; font-weight: 700; }
+html[data-theme='dark'] .notification-mention { background: #3d3218; color: #f3cf7f; }
+.notification-body { font-size: 12px; color: var(--text); opacity: .85; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.notification-text small { font-size: 11px; color: var(--muted-text); }
+.notification-empty { margin: 0; padding: 26px 16px; text-align: center; color: var(--muted-text); font-size: 13px; }
+.notification-more { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 10px 14px; border-top: 1px solid var(--border); }
+.notification-note { margin: 0; padding: 8px 14px 12px; font-size: 11px; color: var(--muted-text); }
+@media (max-width: 760px) { .notification-panel { position: fixed; top: 60px; right: 12px; left: 12px; width: auto; } }
