@@ -159,3 +159,18 @@ User requested "Commit and deploy".
 - Worker `12e14937` → `f08725ad-c6df-40ff-9366-fe9c2df6d6fb`; no migration, secret or var changes.
 - Verified live: custom domain serves `index-Bj8fcGd1.js` (matches `dist/client`); its navigation array
   lists Overview, Finance, Products & inventory in that order.
+
+## Follow-up 2026-11-29: header notification bell (315d2f1)
+
+User requested "Commit and deploy".
+
+- `GET /api/notifications` (per person: unread non-junk emails for team members, team chat after the
+  server read cursor with mentions flagged, LIVE Messenger conversations with `unread_count>0`) and
+  `POST /api/notifications/read-all` (emails + team chat only). Header bell adds unread customer chats
+  from the browser's read cursors; mark-all also moves the team chat and customer chat browser cursors.
+- Checks: `npm run check`, 228 tests; bell, mention tag, mark-all and phone layout tried locally.
+- Worker `f08725ad` → `974bbb66-28b5-4bfd-81cc-d0bd656d001e`; no migration, secret or var changes.
+- Verified live: custom domain serves `index-DWDa35aC.js` (matches `dist/client`, has the bell);
+  anonymous `/api/notifications` and `read-all` 401; the notification SQL ran read-only on production
+  without errors. Note: 31 LIVE Messenger conversations had `unread_count>0` at deploy time, so every
+  bell starts with those until they are opened in Messenger Inbox.
