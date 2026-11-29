@@ -132,3 +132,20 @@ User requested "Back up and deploy".
 - Worker `2d2d7373` → `51978113-d14e-4ef2-8791-bf0e548f0e90`; no secret or var changes.
 - Verified live: custom domain serves `index-JbNxWZ5k.js` (matches `dist/client`, has the slips UI);
   anonymous upload and view endpoints 401.
+
+## Follow-up 2026-11-29: Sales summary report (a81323c)
+
+User requested "Commit and deploy".
+
+- `GET /api/reports/sales?from&to` (session-protected) + Finance › Sales summary page (`/sales-summary`).
+  Paid = invoices with status PAYMENT_COMPLETE, dated by the Bangkok date of that status change.
+  Revenue = grand total − VAT; cost = `product_sales.purchase_cost` (fallback product cost) +
+  `expense_allocations` of non-voided expenses; profit/margin per invoice, product, category, month;
+  open invoices (ISSUED / DEPOSIT_COMPLETE) with deposits and balance due; non-THB invoices excluded
+  from totals and listed. CSV export of invoice and product tables.
+- Checks: `npm run check`, 227 tests (incl. `tests/sales-report.test.ts`); page tried locally on desktop
+  and phone width.
+- Worker `51978113` → `12e14937-d84b-42d7-8400-2cd22afe601e`; no migration, secret or var changes.
+- Verified live: custom domain serves `index-D-JXrz3C.js` (matches `dist/client`); `/sales-summary` 200;
+  anonymous `/api/reports/sales` 401; report SQL run read-only on production D1 without errors
+  (0 paid invoices, 1 open invoice at the time).
