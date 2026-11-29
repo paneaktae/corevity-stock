@@ -57,3 +57,19 @@ User explicitly requested "Commit and deploy".
 - Website contact-form mail (`COREVITY inquiry: ...`, sent from our own domain) is always kept, shown under
   the visitor's Reply-To identity, found by its own hourly search and accepted even when Gmail labels it
   INBOX+SENT. `gmail_sync_log.dropped` and the `reasons` field of the `gmail_sync` log line show what was dropped and why.
+
+## Follow-up 2026-11-29: automatic sync once a day (4414821)
+
+User requested "Commit and deploy" to cut server load.
+
+- `maintainGmail` (sync, reclassify, LINE email alerts, health, cleanup) runs on the first cron tick at
+  or after 08:00 Asia/Bangkok each day; other 5-minute ticks do no Gmail work. Catch-up: if a run uses
+  ~all of its 35-call budget or the backfill is unfinished, later ticks continue until done. State in
+  `settings` key `gmail_sync_schedule` (`{lastDailyDate, catchUp}`). Manual "Check now" unchanged.
+  Inbox page and email badge poll every 5 minutes (was 60 s / 30 s). Other cron jobs unchanged.
+- Consequence: new customer email and its LINE alert arrive at 08:00 (or on "Check now").
+- Checks: `npm run check`, 231 tests (schedule decision, catch-up, no Gmail calls between daily runs).
+- Worker `974bbb66` → `9e3d5dfe-d686-4343-91bc-d4142f3fd6c3`; no migration, secret or var changes.
+- Verified live: custom domain serves `index-Bzhrdtnt.js` (matches `dist/client`); first tick after
+  deploy (16:25 UTC) ran the day's sync and wrote `{"lastDailyDate":"2026-11-29","catchUp":false}`;
+  the 16:30 tick logged no Gmail sync.
