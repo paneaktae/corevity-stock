@@ -25,6 +25,7 @@ import {
   Wallet,
   ReceiptText,
   FileCheck,
+  BarChart3,
   LogOut,
   Globe2,
   ExternalLink,
@@ -45,6 +46,7 @@ import { ExchangeRateProvider } from './components/UsdPrice';
 import { SettingsPage } from './pages/Settings';
 import { QuotationsPage, QuotationForm, QuotationPage } from './pages/Quotations';
 import { InvoicesPage, InvoicePage, InvoiceForm, InvoiceCreate } from './pages/Invoices';
+import { SalesReportPage } from './pages/SalesReport';
 import { CatalogsPage } from './pages/Catalogs';
 import { ExpenseCategoriesPage, ExpenseDetailPage, ExpenseFormPage, ExpensesPage, FinanceOverviewPage } from './pages/Finance';
 import { CalendarPage } from './pages/Calendar';
@@ -59,7 +61,7 @@ const navigationGroups = [
   { label: 'Customers & sales', items: [['/customers', 'Customers', Users], ['/sales', 'Sales', Kanban], ['/quotations', 'Quotations', FileText], ['/invoices', 'Invoices', FileCheck], ['/followups', 'Follow-ups', CalendarClock], ['/calendar', 'Calendar & reminders', CalendarDays]] },
   { label: 'Tools', items: [['/chat', 'Team chat', MessageCircle], ['/catalog-chats', 'Customer chat', MessagesSquare], ['/inbox', 'Email inbox', Mail], ['/ai-search', 'AI product search', Sparkles], ['/news', 'News', Newspaper]] },
   { label: 'Meta / Facebook', items: [['/meta/inbox', 'Messenger Inbox', MessagesSquare], ['/meta/leads', 'Meta Leads', Users], ['/meta/ads', 'Ads Dashboard', LayoutDashboard], ['/meta/campaigns', 'Campaigns', FileText], ['/meta/insights', 'Page Insights', Globe2], ['/meta/content', 'Page Content', FileText], ['/meta/webhooks', 'Meta Webhooks', CalendarClock]] },
-  { label: 'Finance', items: [['/finance', 'Finance', Wallet], ['/expenses', 'Expenses', ReceiptText]] },
+  { label: 'Finance', items: [['/finance', 'Finance', Wallet], ['/sales-summary', 'Sales summary', BarChart3], ['/expenses', 'Expenses', ReceiptText]] },
   { label: 'Preferences', items: [['/settings', 'Settings', Settings]] },
 ] as const;
 const worldTimeZones = [
@@ -312,6 +314,7 @@ function AppLayout() {
               <Route path="/quotations/:id" element={<QuotationPage />} />
               <Route path="/quotations/:id/edit" element={<QuotationForm />} />
               <Route path="/invoices" element={<InvoicesPage />} />
+              <Route path="/sales-summary" element={<SalesReportPage />} />
               <Route path="/invoices/new" element={<InvoiceCreate />} />
               <Route path="/invoices/:id" element={<InvoicePage />} />
               <Route path="/invoices/:id/edit" element={<InvoiceForm />} />

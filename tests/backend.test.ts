@@ -2652,6 +2652,26 @@ describe('invoice workflow', () => {
       expect(await bucket.head(`invoices/${invoice.id}/attachments/${attachment.id}`)).toBeNull();
   });
 
+  it('reports paid invoices with product cost and profit', async () => {
+    const buyer = await customer();
+    const item = await product('Report Item');
+    const invoice = await invoiceFor((await quoteFor(buyer.id, [item.id])).id);
+    await setStatus(invoice.id, 'ISSUED');
+    const before = await json<{ open: { issuedCount: number } ; invoices: { id: string }[] }>(await request('/reports/sales?from=2000-01-01&to=2100-12-31'));
+    expect(before.invoices.map((row) => row.id)).not.toContain(invoice.id);
+    expect(before.open.issuedCount).toBeGreaterThan(0);
+    expect((await setStatus(invoice.id, 'PAYMENT_COMPLETE')).status).toBe(200);
+    const report = await json<{
+      invoices: { id: string; netRevenue: number; totalCost: number; grossProfit: number }[];
+      products: { invoiceId: string; sku: string; salePrice: number; purchaseCost: number }[];
+    }>(await request('/reports/sales?from=2000-01-01&to=2100-12-31'));
+    const row = report.invoices.find((entry) => entry.id === invoice.id);
+    // product() costs 100; the quotation sells it for 1000 without VAT.
+    expect(row).toMatchObject({ netRevenue: 1000, totalCost: 100, grossProfit: 900 });
+    expect(report.products.find((entry) => entry.invoiceId === invoice.id)).toMatchObject({ sku: item.sku, salePrice: 1000, purchaseCost: 100 });
+    expect((await request('/reports/sales?from=2026-12-01&to=2026-11-01')).status).toBe(422);
+  });
+
   it('does not invoice cancelled quotations', async () => {
     const buyer = await customer();
     const item = await product('Invoice Cancelled Quote');
