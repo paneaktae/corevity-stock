@@ -149,3 +149,13 @@ User requested "Commit and deploy".
 - Verified live: custom domain serves `index-D-JXrz3C.js` (matches `dist/client`); `/sales-summary` 200;
   anonymous `/api/reports/sales` 401; report SQL run read-only on production D1 without errors
   (0 paid invoices, 1 open invoice at the time).
+
+## Follow-up 2026-11-29: Finance menu group moved up (af37155)
+
+User requested "Commit and deploy".
+
+- Sidebar order: Overview → Finance (Finance, Sales summary, Expenses) → Products & inventory → …
+- Checks: `npm run check`, 227 tests; sidebar checked locally.
+- Worker `12e14937` → `f08725ad-c6df-40ff-9366-fe9c2df6d6fb`; no migration, secret or var changes.
+- Verified live: custom domain serves `index-Bj8fcGd1.js` (matches `dist/client`); its navigation array
+  lists Overview, Finance, Products & inventory in that order.
