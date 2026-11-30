@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent } from 'react';
-import { Copy, Maximize2, Minimize2, Plus, RotateCw, Trash2 } from 'lucide-react';
-import { Header } from '../components/ui';
+import { Copy, Maximize2, Minimize2, Plus, RotateCw, Trash2, UploadCloud } from 'lucide-react';
+import { ErrorBox, Header, Loading } from '../components/ui';
 import { localized, useLanguage } from '../i18n';
-import { useData } from '../lib';
+import { api, ApiError, useData } from '../lib';
 import type { Product } from '../../shared/schemas';
+import { spaceLayoutInput, spaceLayoutLimits, type SpaceLayout, type SpaceLayoutInput, type SpaceLayoutItem } from '../../shared/space-layouts';
 
 /** All lengths are stored in whole centimetres so snapping and overlap checks stay exact. */
 type MachineType = { key: string; en: string; th: string; w: number; d: number; tone: number };
-type Placed = { id: string; type: string; label: string; x: number; y: number; w: number; d: number };
-type Layout = { id: string; name: string; customer: string; roomW: number; roomD: number; clearance: number; items: Placed[] };
+type Placed = SpaceLayoutItem;
+type Layout = SpaceLayout;
 
 // Typical commercial footprints (width × depth). Every placed machine can be resized.
 const machineTypes: MachineType[] = [
@@ -41,7 +42,9 @@ const clearanceOptions = [0, 30, 60, 100];
 const SNAP = 10;
 const MIN_ROOM = 100;
 const MAX_ROOM = 6000;
-const STORAGE_KEY = 'corevity-space-layouts';
+/** Before layouts were shared, the planner kept them in this browser key. */
+const LEGACY_STORAGE_KEY = 'corevity-space-layouts';
+const SAVE_DELAY_MS = 700;
 
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 const snap = (value: number) => Math.round(value / SNAP) * SNAP;
@@ -49,18 +52,146 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
 const metres = (cm: number) => (cm / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const toCm = (value: string, min: number, max: number) => clamp(snap(Number(value) * 100) || min, min, max);
 
-function blankLayout(name: string): Layout {
-  return { id: newId(), name, customer: '', roomW: 400, roomD: 500, clearance: 60, items: [] };
-}
-function loadLayouts(): Layout[] {
+const blankInput = (name: string): SpaceLayoutInput => ({ name, customer: '', roomW: 400, roomD: 500, clearance: 60, items: [] });
+
+/** Layouts left in this browser by the first, browser-only version of the planner. */
+function legacyLayouts(): SpaceLayoutInput[] {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]') as Layout[];
-    if (Array.isArray(saved) && saved.length) return saved;
+    const saved = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) ?? '[]') as unknown;
+    if (!Array.isArray(saved)) return [];
+    return saved.flatMap((entry: Record<string, unknown>) => {
+      const parsed = spaceLayoutInput.safeParse({
+        name: entry.name || 'Layout', customer: entry.customer ?? '', roomW: entry.roomW, roomD: entry.roomD,
+        clearance: entry.clearance, items: entry.items,
+      });
+      return parsed.success && (parsed.data.items.length || parsed.data.customer) ? [parsed.data] : [];
+    });
   } catch {
-    /* Storage unavailable or corrupt: start fresh. */
+    return [];
   }
-  return [blankLayout('Layout 1')];
 }
+function clearLegacy(remaining: SpaceLayoutInput[] = []) {
+  try {
+    if (remaining.length) localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(remaining));
+    else localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch { /* Storage unavailable. */ }
+}
+
+type SaveStatus = 'saved' | 'saving' | 'error' | 'conflict';
+const payload = (layout: Layout) => ({
+  name: layout.name.trim() || 'Untitled',
+  customer: layout.customer.trim(),
+  roomW: layout.roomW,
+  roomD: layout.roomD,
+  clearance: layout.clearance,
+  items: layout.items,
+  version: layout.version,
+});
+
+/**
+ * Team-shared layouts. Edits show at once and are saved shortly after the last change;
+ * saves of one layout run one at a time so each sends the version the server last returned.
+ */
+function useSharedLayouts() {
+  const [layouts, setLayouts] = useState<Layout[] | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [status, setStatus] = useState<SaveStatus>('saved');
+  const [saveError, setSaveError] = useState('');
+  const latest = useRef<Layout[]>([]);
+  const timers = useRef(new Map<string, number>());
+  const inFlight = useRef(new Set<string>());
+  const again = useRef(new Set<string>());
+  const dirty = useRef(new Set<string>());
+  const conflict = useRef(false);
+
+  const commit = (next: Layout[]) => { latest.current = next; setLayouts(next); };
+  const busy = () => timers.current.size > 0 || inFlight.current.size > 0;
+
+  const save = async (id: string): Promise<void> => {
+    window.clearTimeout(timers.current.get(id));
+    timers.current.delete(id);
+    if (conflict.current) return;
+    if (inFlight.current.has(id)) { again.current.add(id); return; }
+    const layout = latest.current.find((entry) => entry.id === id);
+    if (!layout) { dirty.current.delete(id); return; }
+    inFlight.current.add(id);
+    dirty.current.delete(id);
+    setStatus('saving');
+    try {
+      const saved = await api<Layout>(`/space-layouts/${id}`, { method: 'PUT', body: JSON.stringify(payload(layout)) });
+      commit(latest.current.map((entry) => entry.id === id
+        ? { ...entry, version: saved.version, updatedAt: saved.updatedAt, updatedBy: saved.updatedBy }
+        : entry));
+    } catch (reason) {
+      dirty.current.add(id);
+      again.current.delete(id);
+      if (reason instanceof ApiError && reason.code === 'LAYOUT_CHANGED') { conflict.current = true; setStatus('conflict'); }
+      else { setSaveError((reason as Error).message); setStatus('error'); }
+      return;
+    } finally {
+      inFlight.current.delete(id);
+    }
+    if (again.current.delete(id)) return save(id);
+    if (!busy() && !dirty.current.size) setStatus('saved');
+  };
+
+  const load = async () => {
+    timers.current.forEach((timer) => window.clearTimeout(timer));
+    timers.current.clear();
+    dirty.current.clear();
+    again.current.clear();
+    conflict.current = false;
+    try {
+      commit(await api<Layout[]>('/space-layouts'));
+      setLoadError('');
+      setStatus('saved');
+    } catch (reason) {
+      setLoadError((reason as Error).message);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+    const pending = timers.current;
+    const flush = (event: BeforeUnloadEvent) => {
+      if (pending.size || inFlight.current.size) event.preventDefault();
+    };
+    window.addEventListener('beforeunload', flush);
+    return () => {
+      window.removeEventListener('beforeunload', flush);
+      // Leaving the page: send any edit still waiting for its save.
+      [...pending.keys()].forEach((id) => void save(id));
+    };
+  }, []);
+
+  return {
+    layouts, loadError, status, saveError, reload: load,
+    /** Applies an edit now and saves it after a short pause. */
+    patch(id: string, change: (current: Layout) => Partial<Layout>) {
+      if (conflict.current) return;
+      commit(latest.current.map((entry) => entry.id === id ? { ...entry, ...change(entry) } : entry));
+      dirty.current.add(id);
+      window.clearTimeout(timers.current.get(id));
+      timers.current.set(id, window.setTimeout(() => void save(id), SAVE_DELAY_MS));
+      setStatus('saving');
+    },
+    retry() { [...dirty.current].forEach((id) => void save(id)); },
+    async create(input: SpaceLayoutInput) {
+      const created = await api<Layout>('/space-layouts', { method: 'POST', body: JSON.stringify(input) });
+      commit([created, ...latest.current]);
+      return created;
+    },
+    async remove(id: string) {
+      window.clearTimeout(timers.current.get(id));
+      timers.current.delete(id);
+      await api(`/space-layouts/${id}`, { method: 'DELETE' });
+      dirty.current.delete(id);
+      commit(latest.current.filter((entry) => entry.id !== id));
+      if (!busy() && !dirty.current.size && !conflict.current) setStatus('saved');
+    },
+  };
+}
+type LayoutStore = ReturnType<typeof useSharedLayouts>;
 
 type Rect = { x: number; y: number; w: number; d: number };
 const intersects = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.d && b.y < a.y + a.d;
@@ -92,10 +223,82 @@ function densityOf(percent: number) {
   return { tone: 'crowded', en: 'Crowded', th: 'แน่นมาก' };
 }
 
+const pageHeader = () => (
+  <Header
+    eyebrow={localized('PRODUCTS & INVENTORY', 'สินค้าและคลัง')}
+    title={localized('Gym space designer', 'ออกแบบพื้นที่ยิม')}
+    subtitle={localized(
+      'Set the floor size, place machines and show the customer how full the space will feel.',
+      'กำหนดขนาดพื้นที่ วางเครื่อง แล้วให้ลูกค้าเห็นว่าพื้นที่จะแน่นแค่ไหน',
+    )}
+  />
+);
+
 export function SpacePlannerPage() {
+  const store = useSharedLayouts();
+  const [legacy, setLegacy] = useState(legacyLayouts);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [activeId, setActiveId] = useState<string | null>(null);
+
+  const importLegacy = async () => {
+    setBusy(true); setError('');
+    const remaining: SpaceLayoutInput[] = [];
+    let first: Layout | null = null;
+    for (const input of legacy) {
+      try { const created = await store.create(input); first ??= created; } catch (reason) { remaining.push(input); setError((reason as Error).message); }
+    }
+    clearLegacy(remaining);
+    setLegacy(remaining);
+    if (first) setActiveId(first.id);
+    setBusy(false);
+  };
+  const createBlank = async (name: string) => {
+    setBusy(true); setError('');
+    try { setActiveId((await store.create(blankInput(name))).id); } catch (reason) { setError((reason as Error).message); }
+    setBusy(false);
+  };
+
+  if (store.loadError) return <>{pageHeader()}<ErrorBox message={store.loadError} /><button type="button" onClick={() => void store.reload()}>{localized('Try again', 'ลองอีกครั้ง')}</button></>;
+  if (!store.layouts) return <>{pageHeader()}<Loading /></>;
+  const layout = store.layouts.find((entry) => entry.id === activeId) ?? store.layouts[0];
+  const banner = legacy.length > 0 && (
+    <div className="space-banner">
+      <span>{localized(
+        `${legacy.length} layout(s) are saved only in this browser. Move them to the shared list so the team can see them.`,
+        `มี ${legacy.length} แผนผังที่บันทึกไว้เฉพาะในเบราว์เซอร์นี้ ย้ายขึ้นระบบเพื่อให้ทีมเห็นด้วย`,
+      )}</span>
+      <button type="button" className="primary" disabled={busy} onClick={() => void importLegacy()}><UploadCloud size={16} />{localized('Move to shared list', 'ย้ายขึ้นระบบ')}</button>
+    </div>
+  );
+  if (!layout)
+    return (
+      <>
+        {pageHeader()}
+        {banner}
+        <ErrorBox message={error} />
+        <div className="panel empty">
+          <h3>{localized('No layouts yet', 'ยังไม่มีแผนผัง')}</h3>
+          <p>{localized('Create a layout to start placing machines. Everyone on the team will see it.', 'สร้างแผนผังเพื่อเริ่มวางเครื่อง ทุกคนในทีมจะเห็นแผนผังนี้')}</p>
+          <button type="button" className="primary" disabled={busy} onClick={() => void createBlank('Layout 1')}><Plus size={16} />{localized('New layout', 'แผนผังใหม่')}</button>
+        </div>
+      </>
+    );
+  return (
+    <>
+      {pageHeader()}
+      {banner}
+      <ErrorBox message={error} />
+      <LayoutEditor key={layout.id} store={store} layout={layout} layouts={store.layouts} onSelect={setActiveId} onError={setError} />
+    </>
+  );
+}
+
+function LayoutEditor({ store, layout, layouts, onSelect, onError }: {
+  store: LayoutStore; layout: Layout; layouts: Layout[]; onSelect: (id: string) => void; onError: (message: string) => void;
+}) {
   const language = useLanguage();
-  const [layouts, setLayouts] = useState<Layout[]>(loadLayouts);
-  const [activeId, setActiveId] = useState(() => layouts[0].id);
+  const [working, setWorking] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [inventoryId, setInventoryId] = useState('');
   const [fullscreen, setFullscreen] = useState(false);
@@ -104,7 +307,6 @@ export function SpacePlannerPage() {
   const drag = useRef<{ id: string; dx: number; dy: number; pointerId: number } | null>(null);
   const { data: products } = useData<Product[]>('/products');
 
-  const layout = layouts.find((entry) => entry.id === activeId) ?? layouts[0];
   const selected = layout.items.find((item) => item.id === selectedId) ?? null;
   const typeName = (key: string) => {
     const type = typeByKey.get(key) ?? typeByKey.get('Other')!;
@@ -112,16 +314,18 @@ export function SpacePlannerPage() {
   };
 
   useEffect(() => {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(layouts)); } catch { /* Keep working without storage. */ }
-  }, [layouts]);
-  useEffect(() => {
     const sync = () => setFullscreen(document.fullscreenElement === stageRef.current);
     document.addEventListener('fullscreenchange', sync);
     return () => document.removeEventListener('fullscreenchange', sync);
   }, []);
 
   const update = (patch: Partial<Layout> | ((current: Layout) => Partial<Layout>)) =>
-    setLayouts((all) => all.map((entry) => entry.id === layout.id ? { ...entry, ...(typeof patch === 'function' ? patch(entry) : patch) } : entry));
+    store.patch(layout.id, typeof patch === 'function' ? patch : () => patch);
+  const run = async (action: () => Promise<void>) => {
+    setWorking(true); onError('');
+    try { await action(); } catch (reason) { onError((reason as Error).message); }
+    setWorking(false);
+  };
   const updateItem = (id: string, patch: Partial<Placed>) =>
     update((current) => ({ items: current.items.map((item) => item.id === id ? { ...item, ...patch } : item) }));
 
@@ -249,42 +453,36 @@ export function SpacePlannerPage() {
 
   return (
     <>
-      <Header
-        eyebrow={localized('PRODUCTS & INVENTORY', 'สินค้าและคลัง')}
-        title={localized('Gym space designer', 'ออกแบบพื้นที่ยิม')}
-        subtitle={localized(
-          'Set the floor size, place machines and show the customer how full the space will feel.',
-          'กำหนดขนาดพื้นที่ วางเครื่อง แล้วให้ลูกค้าเห็นว่าพื้นที่จะแน่นแค่ไหน',
-        )}
-      />
       <div className="space-planner">
         <aside className="space-sidebar">
           <section className="panel space-card">
             <h2>{localized('Layout', 'แผนผัง')}</h2>
             <div className="space-row">
-              <select aria-label={localized('Saved layouts', 'แผนผังที่บันทึกไว้')} value={layout.id} onChange={(event) => { setActiveId(event.target.value); setSelectedId(null); }}>
+              <select aria-label={localized('Saved layouts', 'แผนผังที่บันทึกไว้')} value={layout.id} onChange={(event) => onSelect(event.target.value)}>
                 {layouts.map((entry) => <option key={entry.id} value={entry.id}>{entry.name || localized('Untitled', 'ไม่มีชื่อ')}</option>)}
               </select>
-              <button type="button" title={localized('New layout', 'แผนผังใหม่')} aria-label={localized('New layout', 'แผนผังใหม่')} onClick={() => {
-                const next = blankLayout(`Layout ${layouts.length + 1}`);
-                setLayouts((all) => [...all, next]); setActiveId(next.id); setSelectedId(null);
-              }}><Plus size={16} /></button>
-              <button type="button" title={localized('Copy layout', 'คัดลอกแผนผัง')} aria-label={localized('Copy layout', 'คัดลอกแผนผัง')} onClick={() => {
-                const next = { ...layout, id: newId(), name: `${layout.name} (copy)`, items: layout.items.map((item) => ({ ...item, id: newId() })) };
-                setLayouts((all) => [...all, next]); setActiveId(next.id); setSelectedId(null);
-              }}><Copy size={16} /></button>
-              <button type="button" className="danger" title={localized('Delete layout', 'ลบแผนผัง')} aria-label={localized('Delete layout', 'ลบแผนผัง')} onClick={() => {
-                if (!window.confirm(localized(`Delete "${layout.name}"?`, `ลบ "${layout.name}" ?`))) return;
-                const rest = layouts.filter((entry) => entry.id !== layout.id);
-                const next = rest.length ? rest : [blankLayout('Layout 1')];
-                setLayouts(next); setActiveId(next[0].id); setSelectedId(null);
+              <button type="button" disabled={working} title={localized('New layout', 'แผนผังใหม่')} aria-label={localized('New layout', 'แผนผังใหม่')} onClick={() => void run(async () => {
+                onSelect((await store.create(blankInput(`Layout ${layouts.length + 1}`))).id);
+              })}><Plus size={16} /></button>
+              <button type="button" disabled={working} title={localized('Copy layout', 'คัดลอกแผนผัง')} aria-label={localized('Copy layout', 'คัดลอกแผนผัง')} onClick={() => void run(async () => {
+                const { name, customer, roomW: w, roomD: d, clearance: c } = payload(layout);
+                const items = layout.items.map((item) => ({ ...item, id: newId() }));
+                onSelect((await store.create({ name: `${name} (copy)`.slice(0, 80), customer, roomW: w, roomD: d, clearance: c, items })).id);
+              })}><Copy size={16} /></button>
+              <button type="button" disabled={working} className="danger" title={localized('Delete layout', 'ลบแผนผัง')} aria-label={localized('Delete layout', 'ลบแผนผัง')} onClick={() => {
+                if (!window.confirm(localized(`Delete "${layout.name}" for the whole team? This cannot be undone.`, `ลบ "${layout.name}" ออกจากระบบ ทุกคนในทีมจะไม่เห็นแผนผังนี้อีก และกู้คืนไม่ได้`))) return;
+                void run(async () => {
+                  await store.remove(layout.id);
+                  const next = layouts.find((entry) => entry.id !== layout.id);
+                  if (next) onSelect(next.id);
+                });
               }}><Trash2 size={16} /></button>
             </div>
             <label className="field"><span>{localized('Layout name', 'ชื่อแผนผัง')}</span>
               <input value={layout.name} maxLength={80} onChange={(event) => update({ name: event.target.value })} /></label>
             <label className="field"><span>{localized('Customer / project', 'ลูกค้า / โปรเจกต์')}</span>
               <input value={layout.customer} maxLength={120} placeholder={localized('Optional', 'ไม่บังคับ')} onChange={(event) => update({ customer: event.target.value })} /></label>
-            <small className="space-muted">{localized('Layouts are saved in this browser.', 'แผนผังบันทึกไว้ในเบราว์เซอร์นี้')}</small>
+            <SaveState store={store} layout={layout} />
           </section>
 
           <section className="panel space-card">
@@ -423,12 +621,12 @@ export function SpacePlannerPage() {
                   <div className="space-row">
                     <label className="field"><span>{localized('Width (m)', 'กว้าง (ม.)')}</span>
                       <input key={`iw${selected.id}${selected.w}`} type="number" min={0.2} max={20} step={0.1} defaultValue={selected.w / 100}
-                        onBlur={(event) => { const w = toCm(event.target.value, 20, roomW); updateItem(selected.id, { w, x: clamp(selected.x, 0, roomW - w) }); }}
+                        onBlur={(event) => { const w = toCm(event.target.value, 20, Math.min(roomW, spaceLayoutLimits.maxItem)); updateItem(selected.id, { w, x: clamp(selected.x, 0, roomW - w) }); }}
                         onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
                     <span className="space-times">×</span>
                     <label className="field"><span>{localized('Depth (m)', 'ลึก (ม.)')}</span>
                       <input key={`id${selected.id}${selected.d}`} type="number" min={0.2} max={20} step={0.1} defaultValue={selected.d / 100}
-                        onBlur={(event) => { const d = toCm(event.target.value, 20, roomD); updateItem(selected.id, { d, y: clamp(selected.y, 0, roomD - d) }); }}
+                        onBlur={(event) => { const d = toCm(event.target.value, 20, Math.min(roomD, spaceLayoutLimits.maxItem)); updateItem(selected.id, { d, y: clamp(selected.y, 0, roomD - d) }); }}
                         onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
                   </div>
                   <div className="space-row">
@@ -446,5 +644,31 @@ export function SpacePlannerPage() {
         </div>
       </div>
     </>
+  );
+}
+
+function SaveState({ store, layout }: { store: LayoutStore; layout: Layout }) {
+  const language = useLanguage();
+  if (store.status === 'conflict')
+    return (
+      <div className="space-save conflict" role="alert">
+        <span>{localized('A teammate saved a layout at the same time. Reload to see the latest version (your last change is not saved).', 'มีคนในทีมบันทึกแผนผังพร้อมกัน กดโหลดใหม่เพื่อดูเวอร์ชันล่าสุด (การแก้ไขล่าสุดของคุณยังไม่ถูกบันทึก)')}</span>
+        <button type="button" onClick={() => void store.reload()}>{localized('Reload', 'โหลดใหม่')}</button>
+      </div>
+    );
+  if (store.status === 'error')
+    return (
+      <div className="space-save error" role="alert">
+        <span>{localized('Could not save.', 'บันทึกไม่สำเร็จ')} {store.saveError}</span>
+        <button type="button" onClick={store.retry}>{localized('Retry', 'ลองใหม่')}</button>
+      </div>
+    );
+  const when = new Intl.DateTimeFormat(language === 'th' ? 'th-TH' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(layout.updatedAt));
+  return (
+    <small className="space-muted space-save" role="status">
+      {store.status === 'saving'
+        ? localized('Saving…', 'กำลังบันทึก…')
+        : localized(`Shared with the team · saved ${when} by ${layout.updatedBy}`, `ทีมเห็นร่วมกัน · บันทึกล่าสุด ${when} โดย ${layout.updatedBy}`)}
+    </small>
   );
 }

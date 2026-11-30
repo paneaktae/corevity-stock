@@ -3427,3 +3427,48 @@ describe('lead source and lost reason', () => {
     expect(reopened).toMatchObject({ status: 'CONTACTED', lostReason: '', lostNote: '' });
   });
 });
+
+describe('gym space designer layouts', () => {
+  type Layout = { id: string; name: string; customer: string; roomW: number; roomD: number; clearance: number; items: { id: string; x: number }[]; version: number; createdBy: string; updatedBy: string };
+  const treadmill = { id: 'm1', type: 'Treadmills', label: 'Treadmill', x: 0, y: 0, w: 90, d: 210 };
+  it('shares layouts with the team and blocks saves made from an old version', async () => {
+    const created = await request('/space-layouts', 'POST', { name: ' Gym A ', customer: 'Fit Co', roomW: 400, roomD: 500, clearance: 60, items: [treadmill] });
+    expect(created.status).toBe(201);
+    const layout = await json<Layout>(created);
+    expect(layout).toMatchObject({ name: 'Gym A', customer: 'Fit Co', roomW: 400, version: 1, createdBy: 'tester@example.test', items: [treadmill] });
+    expect((await json<Layout[]>(await request('/space-layouts'))).some((entry) => entry.id === layout.id)).toBe(true);
+
+    const base = { name: 'Gym A', customer: 'Fit Co', roomW: 600, roomD: 800, clearance: 30 };
+    const saved = await request(`/space-layouts/${layout.id}`, 'PUT', { ...base, items: [{ ...treadmill, x: 120 }], version: 1 });
+    expect(saved.status).toBe(200);
+    expect(await json<Layout>(saved)).toMatchObject({ roomW: 600, clearance: 30, version: 2, items: [{ id: 'm1', x: 120 }] });
+
+    // A teammate still on version 1 cannot overwrite version 2.
+    const stale = await request(`/space-layouts/${layout.id}`, 'PUT', { ...base, items: [], version: 1 });
+    expect(stale.status).toBe(409);
+    const conflict = await json<{ error: { code: string }; layout: Layout }>(stale);
+    expect(conflict.error.code).toBe('LAYOUT_CHANGED');
+    expect(conflict.layout).toMatchObject({ version: 2, items: [{ x: 120 }] });
+
+    expect((await request(`/space-layouts/${layout.id}`, 'DELETE')).status).toBe(200);
+    expect((await request(`/space-layouts/${layout.id}`, 'DELETE')).status).toBe(404);
+    expect((await request(`/space-layouts/${layout.id}`, 'PUT', { ...base, items: [], version: 2 })).status).toBe(404);
+  });
+
+  it('rejects rooms, machines and fields outside the limits', async () => {
+    const valid = { name: 'Limits', roomW: 400, roomD: 500, clearance: 60, items: [] };
+    for (const body of [
+      { ...valid, name: '  ' },
+      { ...valid, roomW: 50 },
+      { ...valid, roomD: 6100 },
+      { ...valid, clearance: 500 },
+      { ...valid, roomW: 400.5 },
+      { ...valid, items: [{ ...treadmill, w: 5 }] },
+      { ...valid, items: [{ ...treadmill, x: -10 }] },
+      { ...valid, items: [{ ...treadmill, extra: true }] },
+      { ...valid, items: [treadmill, treadmill] },
+      { ...valid, owner: 'someone' },
+    ])
+      expect((await request('/space-layouts', 'POST', body)).status).toBe(422);
+  });
+});
