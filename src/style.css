@@ -4476,3 +4476,32 @@ html[data-theme='dark'] .space-warning { background: color-mix(in srgb, currentC
 .space-save.error { background: #fde6e3; color: #a2312a; }
 .space-save button { min-height: 34px; justify-self: start; }
 html[data-theme='dark'] .space-save.conflict, html[data-theme='dark'] .space-save.error { background: color-mix(in srgb, currentColor 16%, transparent); filter: brightness(1.6); }
+.space-search { display: flex; align-items: center; gap: 8px; max-width: 420px; margin-bottom: 16px; padding: 0 12px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--muted-text); }
+.space-search input { flex: 1; border: 0 !important; background: transparent !important; box-shadow: none !important; min-height: 42px; outline: none; color: var(--text); }
+.space-design-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 18px; }
+.space-design-card { padding: 0; margin: 0; display: flex; flex-direction: column; overflow: hidden; }
+.space-design-open { display: flex; flex-direction: column; flex: 1; color: inherit; }
+.space-design-open:hover h3 { color: var(--brand-blue); }
+.space-thumb { display: block; width: 100%; height: 160px; background: color-mix(in srgb, var(--brand-soft) 40%, var(--surface)); border-bottom: 1px solid var(--border); }
+.space-thumb-item { fill: color-mix(in srgb, var(--space-tone) 35%, var(--surface)); stroke: var(--space-tone); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.space-design-body { padding: 14px 16px 10px; display: grid; gap: 4px; }
+.space-design-body h3 { margin: 0; font-size: 16px; }
+.space-design-customer { margin: 0; font-weight: 550; }
+.space-design-meta { margin: 0; color: var(--muted-text); font-size: 12px; }
+.space-design-floors { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; }
+.space-design-floors li { font-size: 11px; padding: 2px 8px; border-radius: 99px; background: var(--brand-soft); color: var(--brand-blue); }
+.space-design-floors small { color: var(--muted-text); }
+.space-design-actions { display: flex; gap: 8px; padding: 0 16px 14px; }
+.space-design-actions button { min-height: 34px; padding: 5px 10px; font-size: 12px; }
+.space-floor-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; }
+.space-floor-tabs button { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+.space-floor-tabs button small { margin-left: 2px; padding: 0 6px; border-radius: 99px; background: var(--brand-soft); color: var(--muted-text); font-size: 11px; }
+.space-floor-tabs button.active { background: var(--brand-blue); border-color: var(--brand-blue); color: #fff; }
+.space-floor-tabs button.active small { background: rgb(255 255 255 / 25%); color: #fff; }
+.space-floor-add { border-style: dashed !important; color: var(--brand-blue) !important; }
+.space-floor-move { display: inline-flex; gap: 4px; margin-left: auto; }
+.space-floor-move button { min-width: 36px; padding: 4px 8px; font-size: 16px; }
+.space-floor-actions button { flex: 1 !important; min-height: 38px; font-size: 12px; }
+.space-present-floor { max-width: 180px; }
+.space-total { margin: 0 0 12px; padding: 8px 11px; border-radius: 8px; background: var(--brand-soft); font-size: 13px; }
+.space-card h2 small { font-weight: 400; }

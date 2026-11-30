@@ -3429,46 +3429,74 @@ describe('lead source and lost reason', () => {
 });
 
 describe('gym space designer layouts', () => {
-  type Layout = { id: string; name: string; customer: string; roomW: number; roomD: number; clearance: number; items: { id: string; x: number }[]; version: number; createdBy: string; updatedBy: string };
+  type Floor = { id: string; name: string; roomW: number; roomD: number; items: { id: string; x: number }[] };
+  type Layout = { id: string; name: string; customer: string; clearance: number; floors: Floor[]; version: number; createdBy: string; updatedBy: string };
   const treadmill = { id: 'm1', type: 'Treadmills', label: 'Treadmill', x: 0, y: 0, w: 90, d: 210 };
-  it('shares layouts with the team and blocks saves made from an old version', async () => {
-    const created = await request('/space-layouts', 'POST', { name: ' Gym A ', customer: 'Fit Co', roomW: 400, roomD: 500, clearance: 60, items: [treadmill] });
+  const ground = { id: 'f1', name: 'Ground', roomW: 400, roomD: 500, items: [treadmill] };
+  it('shares multi-floor designs with the team and blocks saves made from an old version', async () => {
+    const created = await request('/space-layouts', 'POST', { name: ' Gym A ', customer: 'Fit Co', clearance: 60, floors: [ground, { id: 'f2', name: 'Mezzanine', roomW: 300, roomD: 300, items: [treadmill] }] });
     expect(created.status).toBe(201);
     const layout = await json<Layout>(created);
-    expect(layout).toMatchObject({ name: 'Gym A', customer: 'Fit Co', roomW: 400, version: 1, createdBy: 'tester@example.test', items: [treadmill] });
+    expect(layout).toMatchObject({ name: 'Gym A', customer: 'Fit Co', version: 1, createdBy: 'tester@example.test' });
+    expect(layout.floors.map((floor) => floor.name)).toEqual(['Ground', 'Mezzanine']);
     expect((await json<Layout[]>(await request('/space-layouts'))).some((entry) => entry.id === layout.id)).toBe(true);
+    expect(await json<Layout>(await request(`/space-layouts/${layout.id}`))).toMatchObject({ id: layout.id, floors: [{ id: 'f1' }, { id: 'f2' }] });
 
-    const base = { name: 'Gym A', customer: 'Fit Co', roomW: 600, roomD: 800, clearance: 30 };
-    const saved = await request(`/space-layouts/${layout.id}`, 'PUT', { ...base, items: [{ ...treadmill, x: 120 }], version: 1 });
+    const base = { name: 'Gym A', customer: 'Fit Co', clearance: 30 };
+    const saved = await request(`/space-layouts/${layout.id}`, 'PUT', { ...base, floors: [{ ...ground, roomW: 600, items: [{ ...treadmill, x: 120 }] }], version: 1 });
     expect(saved.status).toBe(200);
-    expect(await json<Layout>(saved)).toMatchObject({ roomW: 600, clearance: 30, version: 2, items: [{ id: 'm1', x: 120 }] });
+    expect(await json<Layout>(saved)).toMatchObject({ clearance: 30, version: 2, floors: [{ roomW: 600, items: [{ id: 'm1', x: 120 }] }] });
 
     // A teammate still on version 1 cannot overwrite version 2.
-    const stale = await request(`/space-layouts/${layout.id}`, 'PUT', { ...base, items: [], version: 1 });
+    const stale = await request(`/space-layouts/${layout.id}`, 'PUT', { ...base, floors: [ground], version: 1 });
     expect(stale.status).toBe(409);
     const conflict = await json<{ error: { code: string }; layout: Layout }>(stale);
     expect(conflict.error.code).toBe('LAYOUT_CHANGED');
-    expect(conflict.layout).toMatchObject({ version: 2, items: [{ x: 120 }] });
+    expect(conflict.layout).toMatchObject({ version: 2, floors: [{ items: [{ x: 120 }] }] });
 
     expect((await request(`/space-layouts/${layout.id}`, 'DELETE')).status).toBe(200);
     expect((await request(`/space-layouts/${layout.id}`, 'DELETE')).status).toBe(404);
-    expect((await request(`/space-layouts/${layout.id}`, 'PUT', { ...base, items: [], version: 2 })).status).toBe(404);
+    expect((await request(`/space-layouts/${layout.id}`)).status).toBe(404);
+    expect((await request(`/space-layouts/${layout.id}`, 'PUT', { ...base, floors: [ground], version: 2 })).status).toBe(404);
   });
 
-  it('rejects rooms, machines and fields outside the limits', async () => {
-    const valid = { name: 'Limits', roomW: 400, roomD: 500, clearance: 60, items: [] };
+  it('rejects floors, rooms, machines and fields outside the limits', async () => {
+    const valid = { name: 'Limits', clearance: 60, floors: [{ ...ground, items: [] }] };
+    const floor = (patch: Record<string, unknown>) => ({ ...valid, floors: [{ ...ground, ...patch }] });
     for (const body of [
       { ...valid, name: '  ' },
-      { ...valid, roomW: 50 },
-      { ...valid, roomD: 6100 },
+      { ...valid, floors: [] },
+      { ...valid, floors: Array.from({ length: 21 }, (_, i) => ({ ...ground, id: `f${i}` })) },
+      { ...valid, floors: [ground, ground] },
       { ...valid, clearance: 500 },
-      { ...valid, roomW: 400.5 },
-      { ...valid, items: [{ ...treadmill, w: 5 }] },
-      { ...valid, items: [{ ...treadmill, x: -10 }] },
-      { ...valid, items: [{ ...treadmill, extra: true }] },
-      { ...valid, items: [treadmill, treadmill] },
+      floor({ name: ' ' }),
+      floor({ roomW: 50 }),
+      floor({ roomD: 6100 }),
+      floor({ roomW: 400.5 }),
+      floor({ items: [{ ...treadmill, w: 5 }] }),
+      floor({ items: [{ ...treadmill, x: -10 }] }),
+      floor({ items: [{ ...treadmill, extra: true }] }),
+      floor({ items: [treadmill, treadmill] }),
       { ...valid, owner: 'someone' },
+      { name: 'Old shape', roomW: 400, roomD: 500, clearance: 60, items: [] },
     ])
       expect((await request('/space-layouts', 'POST', body)).status).toBe(422);
+  });
+
+  it('migration 0052 turns a single-floor layout into "Floor 1"', async () => {
+    const legacy = await new Miniflare(convertV4MiniflareOptions({ modules: true, script: 'export default { fetch() { return new Response(); } }', compatibilityDate: '2026-10-09', d1Databases: { DB: 'legacy-floors' } }));
+    try {
+      const db = await legacy.getD1Database('DB');
+      const run = (file: string) => db.exec(readFileSync(`drizzle/migrations/${file}`, 'utf8').replace(/^--.*$/gm, '').replace(/\n/g, ' '));
+      await run('0051_space_layouts.sql');
+      await db.prepare("INSERT INTO space_layouts(id,name,customer_name,room_width_cm,room_depth_cm,clearance_cm,items,version,created_by,updated_by,created_at,updated_at) VALUES('L1','Old','Cust',600,800,30,?,4,'a@x.test','b@x.test','2026-12-01T00:00:00Z','2026-12-01T01:00:00Z')")
+        .bind(JSON.stringify([treadmill])).run();
+      await run('0052_space_layout_floors.sql');
+      const row = await db.prepare('SELECT * FROM space_layouts').first<Record<string, unknown>>();
+      expect(row).toMatchObject({ id: 'L1', name: 'Old', customer_name: 'Cust', clearance_cm: 30, version: 4, updated_by: 'b@x.test' });
+      expect(JSON.parse(row!.floors as string)).toEqual([{ id: 'floor-1', name: 'Floor 1', roomW: 600, roomD: 800, items: [treadmill] }]);
+    } finally {
+      await legacy.dispose();
+    }
   });
 });

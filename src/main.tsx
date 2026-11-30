@@ -43,7 +43,7 @@ import { CatalogChatsPage } from './pages/CatalogChats';
 import { InboxPage } from './pages/Inbox';
 import { InventoryAssistantPage } from './pages/InventoryAssistant';
 import { EquipmentGuidePage } from './pages/EquipmentGuide';
-import { SpacePlannerPage } from './pages/SpacePlanner';
+import { SpaceDesignPage, SpaceDesignsPage } from './pages/SpacePlanner';
 import { ChatBadge } from './components/ChatBadge';
 import { ExchangeRateProvider } from './components/UsdPrice';
 import { SettingsPage } from './pages/Settings';
@@ -305,7 +305,8 @@ function AppLayout() {
               <Route path="/inventory" element={<InventoryPage />} />
               <Route path="/catalogs" element={<CatalogsPage />} />
               <Route path="/equipment-guide" element={<EquipmentGuidePage />} />
-              <Route path="/space-designer" element={<SpacePlannerPage />} />
+              <Route path="/space-designer" element={<SpaceDesignsPage />} />
+              <Route path="/space-designer/:id" element={<SpaceDesignPage />} />
               <Route path="/inventory/new" element={<ProductForm />} />
               <Route path="/inventory/:id" element={<ProductPage />} />
               <Route path="/inventory/:id/edit" element={<ProductForm />} />

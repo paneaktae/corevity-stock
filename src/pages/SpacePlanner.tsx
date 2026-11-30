@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
-import { Copy, Maximize2, Minimize2, Plus, RotateCw, Trash2, UploadCloud } from 'lucide-react';
+import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, Copy, Layers, Maximize2, Minimize2, Plus, RotateCw, Search, Trash2, UploadCloud } from 'lucide-react';
 import { ErrorBox, Header, Loading } from '../components/ui';
 import { localized, useLanguage } from '../i18n';
 import { api, ApiError, useData } from '../lib';
 import type { Product } from '../../shared/schemas';
-import { spaceLayoutInput, spaceLayoutLimits, type SpaceLayout, type SpaceLayoutInput, type SpaceLayoutItem } from '../../shared/space-layouts';
+import { spaceLayoutInput, spaceLayoutLimits, type SpaceFloor, type SpaceLayout, type SpaceLayoutInput, type SpaceLayoutItem } from '../../shared/space-layouts';
 
 /** All lengths are stored in whole centimetres so snapping and overlap checks stay exact. */
 type MachineType = { key: string; en: string; th: string; w: number; d: number; tone: number };
 type Placed = SpaceLayoutItem;
-type Layout = SpaceLayout;
+type Floor = SpaceFloor;
+type Design = SpaceLayout;
 
 // Typical commercial footprints (width × depth). Every placed machine can be resized.
 const machineTypes: MachineType[] = [
@@ -40,9 +42,9 @@ const typeByKey = new Map(machineTypes.map((type) => [type.key, type]));
 const roomPresets: [number, number][] = [[2, 2], [3, 4], [4, 5], [5, 6], [6, 8], [8, 10], [10, 12], [12, 20]];
 const clearanceOptions = [0, 30, 60, 100];
 const SNAP = 10;
-const MIN_ROOM = 100;
-const MAX_ROOM = 6000;
-/** Before layouts were shared, the planner kept them in this browser key. */
+const MIN_ROOM = spaceLayoutLimits.minRoom;
+const MAX_ROOM = spaceLayoutLimits.maxRoom;
+/** Before designs were shared, the planner kept them in this browser key. */
 const LEGACY_STORAGE_KEY = 'corevity-space-layouts';
 const SAVE_DELAY_MS = 700;
 
@@ -50,148 +52,50 @@ const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? c
 const snap = (value: number) => Math.round(value / SNAP) * SNAP;
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
 const metres = (cm: number) => (cm / 100).toLocaleString('en-US', { maximumFractionDigits: 2 });
+const squareMetres = (cm2: number) => (cm2 / 10000).toLocaleString('en-US', { maximumFractionDigits: 1 });
 const toCm = (value: string, min: number, max: number) => clamp(snap(Number(value) * 100) || min, min, max);
+const floorName = (number: number) => localized(`Floor ${number}`, `ชั้น ${number}`);
+const blankFloor = (number: number, size?: { roomW: number; roomD: number }): Floor =>
+  ({ id: newId(), name: floorName(number), roomW: size?.roomW ?? 400, roomD: size?.roomD ?? 500, items: [] });
+const blankDesign = (name: string): SpaceLayoutInput => ({ name, customer: '', clearance: 60, floors: [blankFloor(1)] });
+const dateTime = (iso: string, language: string) =>
+  new Intl.DateTimeFormat(language === 'th' ? 'th-TH' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(iso));
+const pageHeader = (action?: ReactNode) => (
+  <Header
+    eyebrow={localized('PRODUCTS & INVENTORY', 'สินค้าและคลัง')}
+    title={localized('Gym space designer', 'ออกแบบพื้นที่ยิม')}
+    subtitle={localized(
+      'Set the floor size, place machines and show the customer how full the space will feel.',
+      'กำหนดขนาดพื้นที่ วางเครื่อง แล้วให้ลูกค้าเห็นว่าพื้นที่จะแน่นแค่ไหน',
+    )}
+    action={action}
+  />
+);
 
-const blankInput = (name: string): SpaceLayoutInput => ({ name, customer: '', roomW: 400, roomD: 500, clearance: 60, items: [] });
-
-/** Layouts left in this browser by the first, browser-only version of the planner. */
-function legacyLayouts(): SpaceLayoutInput[] {
+/** Designs left in this browser by the first, browser-only version of the planner (one floor each). */
+function legacyDesigns(): SpaceLayoutInput[] {
   try {
     const saved = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) ?? '[]') as unknown;
     if (!Array.isArray(saved)) return [];
     return saved.flatMap((entry: Record<string, unknown>) => {
       const parsed = spaceLayoutInput.safeParse({
-        name: entry.name || 'Layout', customer: entry.customer ?? '', roomW: entry.roomW, roomD: entry.roomD,
-        clearance: entry.clearance, items: entry.items,
+        name: entry.name || 'Layout', customer: entry.customer ?? '', clearance: entry.clearance,
+        floors: [{ id: 'floor-1', name: 'Floor 1', roomW: entry.roomW, roomD: entry.roomD, items: entry.items }],
       });
-      return parsed.success && (parsed.data.items.length || parsed.data.customer) ? [parsed.data] : [];
+      return parsed.success && (parsed.data.floors[0].items.length || parsed.data.customer) ? [parsed.data] : [];
     });
   } catch {
     return [];
   }
 }
-function clearLegacy(remaining: SpaceLayoutInput[] = []) {
+function keepLegacy(remaining: SpaceLayoutInput[]) {
   try {
-    if (remaining.length) localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(remaining));
+    if (remaining.length) localStorage.setItem(LEGACY_STORAGE_KEY, JSON.stringify(remaining.map((design) => ({
+      ...design.floors[0], name: design.name, customer: design.customer, clearance: design.clearance,
+    }))));
     else localStorage.removeItem(LEGACY_STORAGE_KEY);
   } catch { /* Storage unavailable. */ }
 }
-
-type SaveStatus = 'saved' | 'saving' | 'error' | 'conflict';
-const payload = (layout: Layout) => ({
-  name: layout.name.trim() || 'Untitled',
-  customer: layout.customer.trim(),
-  roomW: layout.roomW,
-  roomD: layout.roomD,
-  clearance: layout.clearance,
-  items: layout.items,
-  version: layout.version,
-});
-
-/**
- * Team-shared layouts. Edits show at once and are saved shortly after the last change;
- * saves of one layout run one at a time so each sends the version the server last returned.
- */
-function useSharedLayouts() {
-  const [layouts, setLayouts] = useState<Layout[] | null>(null);
-  const [loadError, setLoadError] = useState('');
-  const [status, setStatus] = useState<SaveStatus>('saved');
-  const [saveError, setSaveError] = useState('');
-  const latest = useRef<Layout[]>([]);
-  const timers = useRef(new Map<string, number>());
-  const inFlight = useRef(new Set<string>());
-  const again = useRef(new Set<string>());
-  const dirty = useRef(new Set<string>());
-  const conflict = useRef(false);
-
-  const commit = (next: Layout[]) => { latest.current = next; setLayouts(next); };
-  const busy = () => timers.current.size > 0 || inFlight.current.size > 0;
-
-  const save = async (id: string): Promise<void> => {
-    window.clearTimeout(timers.current.get(id));
-    timers.current.delete(id);
-    if (conflict.current) return;
-    if (inFlight.current.has(id)) { again.current.add(id); return; }
-    const layout = latest.current.find((entry) => entry.id === id);
-    if (!layout) { dirty.current.delete(id); return; }
-    inFlight.current.add(id);
-    dirty.current.delete(id);
-    setStatus('saving');
-    try {
-      const saved = await api<Layout>(`/space-layouts/${id}`, { method: 'PUT', body: JSON.stringify(payload(layout)) });
-      commit(latest.current.map((entry) => entry.id === id
-        ? { ...entry, version: saved.version, updatedAt: saved.updatedAt, updatedBy: saved.updatedBy }
-        : entry));
-    } catch (reason) {
-      dirty.current.add(id);
-      again.current.delete(id);
-      if (reason instanceof ApiError && reason.code === 'LAYOUT_CHANGED') { conflict.current = true; setStatus('conflict'); }
-      else { setSaveError((reason as Error).message); setStatus('error'); }
-      return;
-    } finally {
-      inFlight.current.delete(id);
-    }
-    if (again.current.delete(id)) return save(id);
-    if (!busy() && !dirty.current.size) setStatus('saved');
-  };
-
-  const load = async () => {
-    timers.current.forEach((timer) => window.clearTimeout(timer));
-    timers.current.clear();
-    dirty.current.clear();
-    again.current.clear();
-    conflict.current = false;
-    try {
-      commit(await api<Layout[]>('/space-layouts'));
-      setLoadError('');
-      setStatus('saved');
-    } catch (reason) {
-      setLoadError((reason as Error).message);
-    }
-  };
-
-  useEffect(() => {
-    void load();
-    const pending = timers.current;
-    const flush = (event: BeforeUnloadEvent) => {
-      if (pending.size || inFlight.current.size) event.preventDefault();
-    };
-    window.addEventListener('beforeunload', flush);
-    return () => {
-      window.removeEventListener('beforeunload', flush);
-      // Leaving the page: send any edit still waiting for its save.
-      [...pending.keys()].forEach((id) => void save(id));
-    };
-  }, []);
-
-  return {
-    layouts, loadError, status, saveError, reload: load,
-    /** Applies an edit now and saves it after a short pause. */
-    patch(id: string, change: (current: Layout) => Partial<Layout>) {
-      if (conflict.current) return;
-      commit(latest.current.map((entry) => entry.id === id ? { ...entry, ...change(entry) } : entry));
-      dirty.current.add(id);
-      window.clearTimeout(timers.current.get(id));
-      timers.current.set(id, window.setTimeout(() => void save(id), SAVE_DELAY_MS));
-      setStatus('saving');
-    },
-    retry() { [...dirty.current].forEach((id) => void save(id)); },
-    async create(input: SpaceLayoutInput) {
-      const created = await api<Layout>('/space-layouts', { method: 'POST', body: JSON.stringify(input) });
-      commit([created, ...latest.current]);
-      return created;
-    },
-    async remove(id: string) {
-      window.clearTimeout(timers.current.get(id));
-      timers.current.delete(id);
-      await api(`/space-layouts/${id}`, { method: 'DELETE' });
-      dirty.current.delete(id);
-      commit(latest.current.filter((entry) => entry.id !== id));
-      if (!busy() && !dirty.current.size && !conflict.current) setStatus('saved');
-    },
-  };
-}
-type LayoutStore = ReturnType<typeof useSharedLayouts>;
 
 type Rect = { x: number; y: number; w: number; d: number };
 const intersects = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.d && b.y < a.y + a.d;
@@ -223,82 +127,258 @@ function densityOf(percent: number) {
   return { tone: 'crowded', en: 'Crowded', th: 'แน่นมาก' };
 }
 
-const pageHeader = () => (
-  <Header
-    eyebrow={localized('PRODUCTS & INVENTORY', 'สินค้าและคลัง')}
-    title={localized('Gym space designer', 'ออกแบบพื้นที่ยิม')}
-    subtitle={localized(
-      'Set the floor size, place machines and show the customer how full the space will feel.',
-      'กำหนดขนาดพื้นที่ วางเครื่อง แล้วให้ลูกค้าเห็นว่าพื้นที่จะแน่นแค่ไหน',
-    )}
-  />
-);
+function analyse(floor: Floor, clearance: number) {
+  const { items, roomW, roomD } = floor;
+  const overlapping = new Set<string>();
+  const cramped = new Set<string>();
+  const outside = new Set<string>();
+  items.forEach((a, i) => {
+    if (a.x < 0 || a.y < 0 || a.x + a.w > roomW || a.y + a.d > roomD) outside.add(a.id);
+    items.forEach((b, j) => {
+      if (i === j) return;
+      if (j > i && intersects(a, b)) { overlapping.add(a.id); overlapping.add(b.id); }
+      if (clearance && intersects(grow(a, clearance), b)) { cramped.add(a.id); cramped.add(b.id); }
+    });
+  });
+  const roomArea = roomW * roomD;
+  const footprint = coveredArea(items, roomW, roomD);
+  const withClearance = coveredArea(items.map((item) => grow(item, clearance)), roomW, roomD);
+  const usedPercent = roomArea ? (withClearance / roomArea) * 100 : 0;
+  return {
+    overlapping, cramped, outside, roomArea, footprint, withClearance,
+    footprintPercent: roomArea ? (footprint / roomArea) * 100 : 0,
+    usedPercent,
+    freeArea: roomArea - withClearance,
+    density: densityOf(usedPercent),
+  };
+}
 
-export function SpacePlannerPage() {
-  const store = useSharedLayouts();
-  const [legacy, setLegacy] = useState(legacyLayouts);
+/** Small read-only drawing of a floor for the design list. */
+function FloorThumbnail({ floor }: { floor: Floor }) {
+  const pad = Math.max(floor.roomW, floor.roomD) * 0.04;
+  return (
+    <svg className="space-thumb" viewBox={`${-pad} ${-pad} ${floor.roomW + pad * 2} ${floor.roomD + pad * 2}`} aria-hidden="true">
+      <rect className="space-floor" x={0} y={0} width={floor.roomW} height={floor.roomD} />
+      {floor.items.map((item) => (
+        <rect key={item.id} className={`space-thumb-item tone-${typeByKey.get(item.type)?.tone ?? 4}`} x={item.x} y={item.y} width={item.w} height={item.d} rx={Math.min(item.w, item.d) / 10} />
+      ))}
+      <rect className="space-wall" x={0} y={0} width={floor.roomW} height={floor.roomD} />
+    </svg>
+  );
+}
+
+/* ------------------------------------------------------------------ list */
+
+export function SpaceDesignsPage() {
+  const language = useLanguage();
+  const navigate = useNavigate();
+  const { data: designs, error: loadError, reload } = useData<Design[]>('/space-layouts');
+  const [legacy, setLegacy] = useState(legacyDesigns);
+  const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [activeId, setActiveId] = useState<string | null>(null);
 
-  const importLegacy = async () => {
+  const run = async (action: () => Promise<void>) => {
     setBusy(true); setError('');
+    try { await action(); } catch (reason) { setError((reason as Error).message); }
+    setBusy(false);
+  };
+  const create = () => run(async () => {
+    const created = await api<Design>('/space-layouts', { method: 'POST', body: JSON.stringify(blankDesign(localized(`Design ${(designs?.length ?? 0) + 1}`, `แบบที่ ${(designs?.length ?? 0) + 1}`))) });
+    navigate(`/space-designer/${created.id}`);
+  });
+  const importLegacy = () => run(async () => {
     const remaining: SpaceLayoutInput[] = [];
-    let first: Layout | null = null;
     for (const input of legacy) {
-      try { const created = await store.create(input); first ??= created; } catch (reason) { remaining.push(input); setError((reason as Error).message); }
+      try { await api('/space-layouts', { method: 'POST', body: JSON.stringify(input) }); } catch { remaining.push(input); }
     }
-    clearLegacy(remaining);
+    keepLegacy(remaining);
     setLegacy(remaining);
-    if (first) setActiveId(first.id);
-    setBusy(false);
-  };
-  const createBlank = async (name: string) => {
-    setBusy(true); setError('');
-    try { setActiveId((await store.create(blankInput(name))).id); } catch (reason) { setError((reason as Error).message); }
-    setBusy(false);
+    reload();
+    if (remaining.length) throw new Error(localized(`${remaining.length} design(s) could not be moved. Try again.`, `ย้ายไม่สำเร็จ ${remaining.length} แบบ กรุณาลองอีกครั้ง`));
+  });
+  const duplicate = (design: Design) => run(async () => {
+    const { name, customer, clearance, floors } = design;
+    const created = await api<Design>('/space-layouts', { method: 'POST', body: JSON.stringify({ name: `${name} (copy)`.slice(0, 80), customer, clearance, floors }) });
+    navigate(`/space-designer/${created.id}`);
+  });
+  const remove = (design: Design) => {
+    if (!window.confirm(localized(`Delete "${design.name}" for the whole team? All its floors are removed and this cannot be undone.`, `ลบ "${design.name}" ออกจากระบบ ทุกชั้นในแบบนี้จะหายไปสำหรับทั้งทีม และกู้คืนไม่ได้`))) return;
+    void run(async () => { await api(`/space-layouts/${design.id}`, { method: 'DELETE' }); reload(); });
   };
 
-  if (store.loadError) return <>{pageHeader()}<ErrorBox message={store.loadError} /><button type="button" onClick={() => void store.reload()}>{localized('Try again', 'ลองอีกครั้ง')}</button></>;
-  if (!store.layouts) return <>{pageHeader()}<Loading /></>;
-  const layout = store.layouts.find((entry) => entry.id === activeId) ?? store.layouts[0];
-  const banner = legacy.length > 0 && (
-    <div className="space-banner">
-      <span>{localized(
-        `${legacy.length} layout(s) are saved only in this browser. Move them to the shared list so the team can see them.`,
-        `มี ${legacy.length} แผนผังที่บันทึกไว้เฉพาะในเบราว์เซอร์นี้ ย้ายขึ้นระบบเพื่อให้ทีมเห็นด้วย`,
-      )}</span>
-      <button type="button" className="primary" disabled={busy} onClick={() => void importLegacy()}><UploadCloud size={16} />{localized('Move to shared list', 'ย้ายขึ้นระบบ')}</button>
-    </div>
-  );
-  if (!layout)
-    return (
-      <>
-        {pageHeader()}
-        {banner}
-        <ErrorBox message={error} />
-        <div className="panel empty">
-          <h3>{localized('No layouts yet', 'ยังไม่มีแผนผัง')}</h3>
-          <p>{localized('Create a layout to start placing machines. Everyone on the team will see it.', 'สร้างแผนผังเพื่อเริ่มวางเครื่อง ทุกคนในทีมจะเห็นแผนผังนี้')}</p>
-          <button type="button" className="primary" disabled={busy} onClick={() => void createBlank('Layout 1')}><Plus size={16} />{localized('New layout', 'แผนผังใหม่')}</button>
-        </div>
-      </>
-    );
+  const needle = query.trim().toLowerCase();
+  const shown = (designs ?? []).filter((design) => !needle || `${design.name} ${design.customer}`.toLowerCase().includes(needle));
+  const newButton = <button type="button" className="primary" disabled={busy} onClick={() => void create()}><Plus size={17} />{localized('New design', 'สร้างแบบใหม่')}</button>;
+
   return (
     <>
-      {pageHeader()}
-      {banner}
-      <ErrorBox message={error} />
-      <LayoutEditor key={layout.id} store={store} layout={layout} layouts={store.layouts} onSelect={setActiveId} onError={setError} />
+      {pageHeader(newButton)}
+      {legacy.length > 0 && (
+        <div className="space-banner">
+          <span>{localized(
+            `${legacy.length} design(s) are saved only in this browser. Move them to the shared list so the team can see them.`,
+            `มี ${legacy.length} แบบที่บันทึกไว้เฉพาะในเบราว์เซอร์นี้ ย้ายขึ้นระบบเพื่อให้ทีมเห็นด้วย`,
+          )}</span>
+          <button type="button" className="primary" disabled={busy} onClick={() => void importLegacy()}><UploadCloud size={16} />{localized('Move to shared list', 'ย้ายขึ้นระบบ')}</button>
+        </div>
+      )}
+      <ErrorBox message={error || loadError} />
+      {!designs && !loadError && <Loading />}
+      {designs && designs.length === 0 && (
+        <div className="panel empty">
+          <Layers size={30} />
+          <h3>{localized('No designs yet', 'ยังไม่มีแบบ')}</h3>
+          <p>{localized('Create a design to start placing machines. Everyone on the team will see it.', 'สร้างแบบเพื่อเริ่มวางเครื่อง ทุกคนในทีมจะเห็นแบบนี้')}</p>
+          {newButton}
+        </div>
+      )}
+      {designs && designs.length > 0 && (
+        <>
+          <label className="space-search">
+            <Search size={16} aria-hidden="true" />
+            <input type="search" value={query} placeholder={localized('Search by design or customer', 'ค้นหาจากชื่อแบบหรือลูกค้า')} aria-label={localized('Search designs', 'ค้นหาแบบ')} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+          {shown.length === 0 && <p className="space-muted">{localized('No designs match this search.', 'ไม่พบแบบที่ตรงกับคำค้นหา')}</p>}
+          <div className="space-design-grid">
+            {shown.map((design) => {
+              const machines = design.floors.reduce((sum, floor) => sum + floor.items.length, 0);
+              const area = design.floors.reduce((sum, floor) => sum + floor.roomW * floor.roomD, 0);
+              return (
+                <article key={design.id} className="panel space-design-card">
+                  <Link to={`/space-designer/${design.id}`} className="space-design-open">
+                    <FloorThumbnail floor={design.floors[0]} />
+                    <div className="space-design-body">
+                      <h3>{design.name}</h3>
+                      {design.customer && <p className="space-design-customer">{design.customer}</p>}
+                      <p className="space-design-meta">
+                        {localized(`${design.floors.length} floor(s)`, `${design.floors.length} ชั้น`)} · {localized(`${machines} machine(s)`, `${machines} เครื่อง`)} · {squareMetres(area)} {localized('m²', 'ตร.ม.')}
+                      </p>
+                      <ul className="space-design-floors">
+                        {design.floors.map((floor) => <li key={floor.id}>{floor.name} <small>{metres(floor.roomW)}×{metres(floor.roomD)} m</small></li>)}
+                      </ul>
+                      <small className="space-muted">{localized(`Updated ${dateTime(design.updatedAt, language)} by ${design.updatedBy}`, `แก้ไขล่าสุด ${dateTime(design.updatedAt, language)} โดย ${design.updatedBy}`)}</small>
+                    </div>
+                  </Link>
+                  <div className="space-design-actions">
+                    <button type="button" disabled={busy} onClick={() => void duplicate(design)}><Copy size={15} />{localized('Copy', 'คัดลอก')}</button>
+                    <button type="button" disabled={busy} className="danger" onClick={() => remove(design)}><Trash2 size={15} />{localized('Delete', 'ลบ')}</button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </>
+      )}
     </>
   );
 }
 
-function LayoutEditor({ store, layout, layouts, onSelect, onError }: {
-  store: LayoutStore; layout: Layout; layouts: Layout[]; onSelect: (id: string) => void; onError: (message: string) => void;
-}) {
+/* ---------------------------------------------------------------- editor */
+
+type SaveStatus = 'saved' | 'saving' | 'error' | 'conflict';
+const payload = (design: Design) => ({
+  name: design.name.trim() || 'Untitled',
+  customer: design.customer.trim(),
+  clearance: design.clearance,
+  floors: design.floors.map((floor, index) => ({ ...floor, name: floor.name.trim() || `Floor ${index + 1}` })),
+  version: design.version,
+});
+
+/**
+ * One shared design. Edits show at once and are saved shortly after the last change; saves run one
+ * at a time so each sends the version the server last returned, and a teammate's newer save is never overwritten.
+ */
+function useDesign(id: string) {
+  const [design, setDesign] = useState<Design | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [status, setStatus] = useState<SaveStatus>('saved');
+  const [saveError, setSaveError] = useState('');
+  const latest = useRef<Design | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const flags = useRef({ inFlight: false, again: false, dirty: false, conflict: false });
+
+  const commit = (next: Design) => { latest.current = next; setDesign(next); };
+
+  const save = async (): Promise<void> => {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    const state = flags.current;
+    if (state.conflict || !latest.current) return;
+    if (state.inFlight) { state.again = true; return; }
+    state.inFlight = true;
+    state.dirty = false;
+    setStatus('saving');
+    try {
+      const saved = await api<Design>(`/space-layouts/${id}`, { method: 'PUT', body: JSON.stringify(payload(latest.current)) });
+      commit({ ...latest.current, version: saved.version, updatedAt: saved.updatedAt, updatedBy: saved.updatedBy });
+    } catch (reason) {
+      state.dirty = true;
+      state.again = false;
+      if (reason instanceof ApiError && reason.code === 'LAYOUT_CHANGED') { state.conflict = true; setStatus('conflict'); }
+      else { setSaveError((reason as Error).message); setStatus('error'); }
+      return;
+    } finally {
+      state.inFlight = false;
+    }
+    if (state.again) { state.again = false; return save(); }
+    if (timer.current === undefined && !state.dirty) setStatus('saved');
+  };
+
+  const load = async () => {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    flags.current = { inFlight: false, again: false, dirty: false, conflict: false };
+    try {
+      commit(await api<Design>(`/space-layouts/${id}`));
+      setLoadError('');
+      setStatus('saved');
+    } catch (reason) {
+      setLoadError((reason as Error).message);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+    const warn = (event: BeforeUnloadEvent) => {
+      if (timer.current !== undefined || flags.current.inFlight) event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      // Leaving the editor: send an edit that is still waiting for its save.
+      if (timer.current !== undefined) void save();
+    };
+  }, [id]);
+
+  return {
+    design, loadError, status, saveError, reload: load,
+    /** Applies an edit now and saves it after a short pause. */
+    patch(change: (current: Design) => Partial<Design>) {
+      if (flags.current.conflict || !latest.current) return;
+      commit({ ...latest.current, ...change(latest.current) });
+      flags.current.dirty = true;
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => void save(), SAVE_DELAY_MS);
+      setStatus('saving');
+    },
+    retry() { void save(); },
+  };
+}
+type DesignStore = ReturnType<typeof useDesign>;
+
+export function SpaceDesignPage() {
+  const { id = '' } = useParams();
+  const store = useDesign(id);
+  const back = <Link className="button" to="/space-designer"><ArrowLeft size={16} />{localized('All designs', 'แบบทั้งหมด')}</Link>;
+  if (store.loadError) return <>{pageHeader(back)}<ErrorBox message={store.loadError} /></>;
+  if (!store.design) return <>{pageHeader(back)}<Loading /></>;
+  return <DesignEditor key={store.design.id} store={store} design={store.design} back={back} />;
+}
+
+function DesignEditor({ store, design, back }: { store: DesignStore; design: Design; back: ReactNode }) {
   const language = useLanguage();
-  const [working, setWorking] = useState(false);
+  const [floorId, setFloorId] = useState(design.floors[0].id);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [inventoryId, setInventoryId] = useState('');
   const [fullscreen, setFullscreen] = useState(false);
@@ -307,7 +387,10 @@ function LayoutEditor({ store, layout, layouts, onSelect, onError }: {
   const drag = useRef<{ id: string; dx: number; dy: number; pointerId: number } | null>(null);
   const { data: products } = useData<Product[]>('/products');
 
-  const selected = layout.items.find((item) => item.id === selectedId) ?? null;
+  const floor = design.floors.find((entry) => entry.id === floorId) ?? design.floors[0];
+  const floorIndex = design.floors.indexOf(floor);
+  const { clearance } = design;
+  const selected = floor.items.find((item) => item.id === selectedId) ?? null;
   const typeName = (key: string) => {
     const type = typeByKey.get(key) ?? typeByKey.get('Other')!;
     return language === 'th' ? type.th : type.en;
@@ -319,17 +402,43 @@ function LayoutEditor({ store, layout, layouts, onSelect, onError }: {
     return () => document.removeEventListener('fullscreenchange', sync);
   }, []);
 
-  const update = (patch: Partial<Layout> | ((current: Layout) => Partial<Layout>)) =>
-    store.patch(layout.id, typeof patch === 'function' ? patch : () => patch);
-  const run = async (action: () => Promise<void>) => {
-    setWorking(true); onError('');
-    try { await action(); } catch (reason) { onError((reason as Error).message); }
-    setWorking(false);
-  };
+  const patchDesign = (patch: Partial<Design>) => store.patch(() => patch);
+  /** Changes the floor being edited (always read from the latest saved state, not this render). */
+  const update = (patch: Partial<Floor> | ((current: Floor) => Partial<Floor>)) =>
+    store.patch((current) => ({
+      floors: current.floors.map((entry) => entry.id === floor.id ? { ...entry, ...(typeof patch === 'function' ? patch(entry) : patch) } : entry),
+    }));
   const updateItem = (id: string, patch: Partial<Placed>) =>
     update((current) => ({ items: current.items.map((item) => item.id === id ? { ...item, ...patch } : item) }));
+  const showFloor = (id: string) => { setFloorId(id); setSelectedId(null); };
 
-  /** Puts a new machine at the first free spot (scanning rows), or the top-left corner if the room is full. */
+  const addFloor = (copyOf?: Floor) => {
+    if (design.floors.length >= spaceLayoutLimits.maxFloors) return;
+    const next: Floor = copyOf
+      ? { ...copyOf, id: newId(), name: `${copyOf.name} (copy)`.slice(0, 60), items: copyOf.items.map((item) => ({ ...item, id: newId() })) }
+      : blankFloor(design.floors.length + 1, floor);
+    store.patch((current) => ({ floors: [...current.floors, next] }));
+    showFloor(next.id);
+  };
+  const removeFloor = () => {
+    if (design.floors.length <= 1) return;
+    if (!window.confirm(localized(`Delete "${floor.name}" and its ${floor.items.length} machine(s)?`, `ลบ "${floor.name}" และเครื่อง ${floor.items.length} เครื่องบนชั้นนี้?`))) return;
+    const next = design.floors[floorIndex === 0 ? 1 : floorIndex - 1];
+    store.patch((current) => ({ floors: current.floors.filter((entry) => entry.id !== floor.id) }));
+    showFloor(next.id);
+  };
+  const moveFloor = (step: -1 | 1) => {
+    const target = floorIndex + step;
+    if (target < 0 || target >= design.floors.length) return;
+    store.patch((current) => {
+      const floors = [...current.floors];
+      const from = floors.findIndex((entry) => entry.id === floor.id);
+      [floors[from], floors[from + step]] = [floors[from + step], floors[from]];
+      return { floors };
+    });
+  };
+
+  /** Puts a new machine at the first free spot (scanning rows), or the top-left corner if the floor is full. */
   const addItem = (type: string, label: string, w: number, d: number) => {
     const id = newId();
     update((current) => {
@@ -346,21 +455,20 @@ function LayoutEditor({ store, layout, layouts, onSelect, onError }: {
     const product = products?.find((entry) => entry.id === inventoryId);
     if (!product) return;
     const type = typeByKey.get(product.category) ?? typeByKey.get('Other')!;
-    addItem(type.key, `${product.brand} ${product.model}`.trim(), type.w, type.d);
+    addItem(type.key, `${product.brand} ${product.model}`.trim().slice(0, 80), type.w, type.d);
     setInventoryId('');
   };
   const rotate = (item: Placed) => updateItem(item.id, {
     w: item.d, d: item.w,
-    x: clamp(item.x, 0, layout.roomW - item.d),
-    y: clamp(item.y, 0, layout.roomD - item.w),
+    x: clamp(item.x, 0, floor.roomW - item.d),
+    y: clamp(item.y, 0, floor.roomD - item.w),
   });
   const duplicate = (item: Placed) => addItem(item.type, item.label, item.w, item.d);
-  const remove = (item: Placed) => { update({ items: layout.items.filter((entry) => entry.id !== item.id) }); setSelectedId(null); };
+  const remove = (item: Placed) => { update((current) => ({ items: current.items.filter((entry) => entry.id !== item.id) })); setSelectedId(null); };
 
   const toSvgPoint = (event: ReactPointerEvent) => {
-    const svg = svgRef.current;
-    const matrix = svg?.getScreenCTM();
-    if (!svg || !matrix) return { x: 0, y: 0 };
+    const matrix = svgRef.current?.getScreenCTM();
+    if (!matrix) return { x: 0, y: 0 };
     const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
     return { x: point.x, y: point.y };
   };
@@ -374,11 +482,11 @@ function LayoutEditor({ store, layout, layouts, onSelect, onError }: {
   const moveDrag = (event: ReactPointerEvent) => {
     const active = drag.current;
     if (!active || active.pointerId !== event.pointerId) return;
-    const item = layout.items.find((entry) => entry.id === active.id);
+    const item = floor.items.find((entry) => entry.id === active.id);
     if (!item) return;
     const point = toSvgPoint(event);
-    const x = clamp(snap(point.x - active.dx), 0, layout.roomW - item.w);
-    const y = clamp(snap(point.y - active.dy), 0, layout.roomD - item.d);
+    const x = clamp(snap(point.x - active.dx), 0, floor.roomW - item.w);
+    const y = clamp(snap(point.y - active.dy), 0, floor.roomD - item.d);
     if (x !== item.x || y !== item.y) updateItem(item.id, { x, y });
   };
   const endDrag = (event: ReactPointerEvent) => {
@@ -396,7 +504,7 @@ function LayoutEditor({ store, layout, layouts, onSelect, onError }: {
       if (moves[event.key]) {
         event.preventDefault();
         const [mx, my] = moves[event.key];
-        updateItem(selected.id, { x: clamp(selected.x + mx, 0, layout.roomW - selected.w), y: clamp(selected.y + my, 0, layout.roomD - selected.d) });
+        updateItem(selected.id, { x: clamp(selected.x + mx, 0, floor.roomW - selected.w), y: clamp(selected.y + my, 0, floor.roomD - selected.d) });
       } else if (event.key === 'r' || event.key === 'R') rotate(selected);
       else if (event.key === 'Delete' || event.key === 'Backspace') remove(selected);
       else if (event.key === 'Escape') setSelectedId(null);
@@ -405,39 +513,22 @@ function LayoutEditor({ store, layout, layouts, onSelect, onError }: {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  const analysis = useMemo(() => {
-    const { items, roomW, roomD, clearance } = layout;
-    const overlapping = new Set<string>();
-    const cramped = new Set<string>();
-    const outside = new Set<string>();
-    items.forEach((a, i) => {
-      if (a.x < 0 || a.y < 0 || a.x + a.w > roomW || a.y + a.d > roomD) outside.add(a.id);
-      items.forEach((b, j) => {
-        if (i === j) return;
-        if (j > i && intersects(a, b)) { overlapping.add(a.id); overlapping.add(b.id); }
-        if (clearance && intersects(grow(a, clearance), b)) { cramped.add(a.id); cramped.add(b.id); }
-      });
-    });
-    const roomArea = roomW * roomD;
-    const footprint = coveredArea(items, roomW, roomD);
-    const withClearance = coveredArea(items.map((item) => grow(item, clearance)), roomW, roomD);
-    const usedPercent = roomArea ? (withClearance / roomArea) * 100 : 0;
+  const analysis = useMemo(() => analyse(floor, clearance), [floor, clearance]);
+  const totals = useMemo(() => {
+    const all = design.floors.map((entry) => analyse(entry, clearance));
     return {
-      overlapping, cramped, outside, roomArea, footprint, withClearance,
-      footprintPercent: roomArea ? (footprint / roomArea) * 100 : 0,
-      usedPercent,
-      freeArea: roomArea - withClearance,
-      density: densityOf(usedPercent),
+      machines: design.floors.reduce((sum, entry) => sum + entry.items.length, 0),
+      area: all.reduce((sum, entry) => sum + entry.roomArea, 0),
+      used: all.reduce((sum, entry) => sum + entry.withClearance, 0),
     };
-  }, [layout]);
-
+  }, [design.floors, clearance]);
   const counts = useMemo(() => {
     const map = new Map<string, number>();
-    layout.items.forEach((item) => map.set(item.type, (map.get(item.type) ?? 0) + 1));
+    floor.items.forEach((item) => map.set(item.type, (map.get(item.type) ?? 0) + 1));
     return [...map.entries()].sort((a, b) => b[1] - a[1]);
-  }, [layout.items]);
+  }, [floor.items]);
 
-  const { roomW, roomD, clearance } = layout;
+  const { roomW, roomD } = floor;
   const longest = Math.max(roomW, roomD);
   const font = Math.max(longest / 55, 9);
   const pad = font * 3.2;
@@ -450,43 +541,30 @@ function LayoutEditor({ store, layout, layouts, onSelect, onError }: {
   const ticksY = Array.from({ length: Math.floor(roomD / labelEvery) + 1 }, (_, i) => i * labelEvery);
   const availableProducts = (products ?? []).filter((product) => !product.archivedAt && product.status !== 'SOLD');
   const issues = analysis.overlapping.size + analysis.outside.size;
+  const multiFloor = design.floors.length > 1;
 
   return (
     <>
+      {pageHeader(back)}
       <div className="space-planner">
         <aside className="space-sidebar">
           <section className="panel space-card">
-            <h2>{localized('Layout', 'แผนผัง')}</h2>
-            <div className="space-row">
-              <select aria-label={localized('Saved layouts', 'แผนผังที่บันทึกไว้')} value={layout.id} onChange={(event) => onSelect(event.target.value)}>
-                {layouts.map((entry) => <option key={entry.id} value={entry.id}>{entry.name || localized('Untitled', 'ไม่มีชื่อ')}</option>)}
-              </select>
-              <button type="button" disabled={working} title={localized('New layout', 'แผนผังใหม่')} aria-label={localized('New layout', 'แผนผังใหม่')} onClick={() => void run(async () => {
-                onSelect((await store.create(blankInput(`Layout ${layouts.length + 1}`))).id);
-              })}><Plus size={16} /></button>
-              <button type="button" disabled={working} title={localized('Copy layout', 'คัดลอกแผนผัง')} aria-label={localized('Copy layout', 'คัดลอกแผนผัง')} onClick={() => void run(async () => {
-                const { name, customer, roomW: w, roomD: d, clearance: c } = payload(layout);
-                const items = layout.items.map((item) => ({ ...item, id: newId() }));
-                onSelect((await store.create({ name: `${name} (copy)`.slice(0, 80), customer, roomW: w, roomD: d, clearance: c, items })).id);
-              })}><Copy size={16} /></button>
-              <button type="button" disabled={working} className="danger" title={localized('Delete layout', 'ลบแผนผัง')} aria-label={localized('Delete layout', 'ลบแผนผัง')} onClick={() => {
-                if (!window.confirm(localized(`Delete "${layout.name}" for the whole team? This cannot be undone.`, `ลบ "${layout.name}" ออกจากระบบ ทุกคนในทีมจะไม่เห็นแผนผังนี้อีก และกู้คืนไม่ได้`))) return;
-                void run(async () => {
-                  await store.remove(layout.id);
-                  const next = layouts.find((entry) => entry.id !== layout.id);
-                  if (next) onSelect(next.id);
-                });
-              }}><Trash2 size={16} /></button>
-            </div>
-            <label className="field"><span>{localized('Layout name', 'ชื่อแผนผัง')}</span>
-              <input value={layout.name} maxLength={80} onChange={(event) => update({ name: event.target.value })} /></label>
+            <h2>{localized('Design', 'แบบ')}</h2>
+            <label className="field"><span>{localized('Design name', 'ชื่อแบบ')}</span>
+              <input value={design.name} maxLength={80} onChange={(event) => patchDesign({ name: event.target.value })} /></label>
             <label className="field"><span>{localized('Customer / project', 'ลูกค้า / โปรเจกต์')}</span>
-              <input value={layout.customer} maxLength={120} placeholder={localized('Optional', 'ไม่บังคับ')} onChange={(event) => update({ customer: event.target.value })} /></label>
-            <SaveState store={store} layout={layout} />
+              <input value={design.customer} maxLength={120} placeholder={localized('Optional', 'ไม่บังคับ')} onChange={(event) => patchDesign({ customer: event.target.value })} /></label>
+            <label className="field"><span>{localized('Walking space around each machine (all floors)', 'ระยะเดินรอบเครื่อง (ทุกชั้น)')}</span>
+              <select value={clearance} onChange={(event) => patchDesign({ clearance: Number(event.target.value) })}>
+                {clearanceOptions.map((cm) => <option key={cm} value={cm}>{cm === 0 ? localized('None', 'ไม่เผื่อ') : `${metres(cm)} m${cm === 60 ? localized(' (recommended)', ' (แนะนำ)') : ''}`}</option>)}
+              </select></label>
+            <SaveState store={store} design={design} />
           </section>
 
           <section className="panel space-card">
-            <h2>{localized('Floor size', 'ขนาดพื้นที่')}</h2>
+            <h2>{localized('This floor', 'ชั้นนี้')}</h2>
+            <label className="field"><span>{localized('Floor name', 'ชื่อชั้น')}</span>
+              <input value={floor.name} maxLength={60} onChange={(event) => update({ name: event.target.value })} /></label>
             <div className="space-presets">
               {roomPresets.map(([w, d]) => (
                 <button key={`${w}x${d}`} type="button" className={roomW === w * 100 && roomD === d * 100 ? 'active' : ''}
@@ -495,23 +573,23 @@ function LayoutEditor({ store, layout, layouts, onSelect, onError }: {
             </div>
             <div className="space-row">
               <label className="field"><span>{localized('Width (m)', 'กว้าง (ม.)')}</span>
-                <input key={`w${layout.id}${roomW}`} type="number" min={1} max={60} step={0.1} defaultValue={roomW / 100}
+                <input key={`w${floor.id}${roomW}`} type="number" min={1} max={60} step={0.1} defaultValue={roomW / 100}
                   onBlur={(event) => update({ roomW: toCm(event.target.value, MIN_ROOM, MAX_ROOM) })}
                   onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
               <span className="space-times">×</span>
               <label className="field"><span>{localized('Length (m)', 'ยาว (ม.)')}</span>
-                <input key={`d${layout.id}${roomD}`} type="number" min={1} max={60} step={0.1} defaultValue={roomD / 100}
+                <input key={`d${floor.id}${roomD}`} type="number" min={1} max={60} step={0.1} defaultValue={roomD / 100}
                   onBlur={(event) => update({ roomD: toCm(event.target.value, MIN_ROOM, MAX_ROOM) })}
                   onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
             </div>
-            <label className="field"><span>{localized('Walking space around each machine', 'ระยะเดินรอบเครื่อง')}</span>
-              <select value={clearance} onChange={(event) => update({ clearance: Number(event.target.value) })}>
-                {clearanceOptions.map((cm) => <option key={cm} value={cm}>{cm === 0 ? localized('None', 'ไม่เผื่อ') : `${metres(cm)} m${cm === 60 ? localized(' (recommended)', ' (แนะนำ)') : ''}`}</option>)}
-              </select></label>
+            <div className="space-row space-floor-actions">
+              <button type="button" disabled={design.floors.length >= spaceLayoutLimits.maxFloors} onClick={() => addFloor(floor)}><Copy size={15} />{localized('Copy floor', 'คัดลอกชั้น')}</button>
+              <button type="button" className="danger" disabled={!multiFloor} onClick={removeFloor}><Trash2 size={15} />{localized('Delete floor', 'ลบชั้น')}</button>
+            </div>
           </section>
 
           <section className="panel space-card">
-            <h2>{localized('Add machines', 'เพิ่มเครื่อง')}</h2>
+            <h2>{localized('Add machines', 'เพิ่มเครื่อง')} <small className="space-muted">→ {floor.name}</small></h2>
             <div className="space-library">
               {machineTypes.map((type) => (
                 <button key={type.key} type="button" className={`space-library-item tone-${type.tone}`} onClick={() => addType(type)}>
@@ -534,12 +612,34 @@ function LayoutEditor({ store, layout, layouts, onSelect, onError }: {
         </aside>
 
         <div className="space-main">
+          <div className="space-floor-tabs" role="tablist" aria-label={localized('Floors', 'ชั้น')}>
+            {design.floors.map((entry) => (
+              <button key={entry.id} type="button" role="tab" aria-selected={entry.id === floor.id}
+                className={entry.id === floor.id ? 'active' : ''} onClick={() => showFloor(entry.id)}>
+                {entry.name || '—'} <small>{entry.items.length}</small>
+              </button>
+            ))}
+            <button type="button" className="space-floor-add" disabled={design.floors.length >= spaceLayoutLimits.maxFloors} onClick={() => addFloor()}>
+              <Plus size={15} />{localized('Add floor', 'เพิ่มชั้น')}
+            </button>
+            {multiFloor && (
+              <span className="space-floor-move">
+                <button type="button" disabled={floorIndex === 0} aria-label={localized('Move floor left', 'เลื่อนชั้นไปซ้าย')} title={localized('Move floor left', 'เลื่อนชั้นไปซ้าย')} onClick={() => moveFloor(-1)}>‹</button>
+                <button type="button" disabled={floorIndex === design.floors.length - 1} aria-label={localized('Move floor right', 'เลื่อนชั้นไปขวา')} title={localized('Move floor right', 'เลื่อนชั้นไปขวา')} onClick={() => moveFloor(1)}>›</button>
+              </span>
+            )}
+          </div>
           <div ref={stageRef} className={`panel space-stage${fullscreen ? ' is-fullscreen' : ''}`}>
             <div className="space-stage-head">
               <div>
-                <strong>{layout.customer || layout.name}</strong>
-                <span>{metres(roomW)} × {metres(roomD)} m · {metres(analysis.roomArea / 100)} {localized('m²', 'ตร.ม.')}</span>
+                <strong>{design.customer || design.name}{multiFloor ? ` · ${floor.name}` : ''}</strong>
+                <span>{metres(roomW)} × {metres(roomD)} m · {squareMetres(analysis.roomArea)} {localized('m²', 'ตร.ม.')}</span>
               </div>
+              {fullscreen && multiFloor && (
+                <select className="space-present-floor" value={floor.id} aria-label={localized('Floor', 'ชั้น')} onChange={(event) => showFloor(event.target.value)}>
+                  {design.floors.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+                </select>
+              )}
               <div className={`space-density ${analysis.density.tone}`}>
                 {language === 'th' ? analysis.density.th : analysis.density.en} · {Math.round(analysis.usedPercent)}%
               </div>
@@ -564,16 +664,16 @@ function LayoutEditor({ store, layout, layouts, onSelect, onError }: {
                 onPointerDown={() => setSelectedId(null)}
               >
                 <rect className="space-floor" x={0} y={0} width={roomW} height={roomD} />
-                {gridLines.map(({ key, major, ...line }) => <line key={key} className={major ? "space-grid major" : "space-grid"} {...line} />)}
+                {gridLines.map(({ key, major, ...line }) => <line key={key} className={major ? 'space-grid major' : 'space-grid'} {...line} />)}
                 {ticksX.map((x) => <text key={`tx${x}`} className="space-tick" x={x} y={-font * 0.8} fontSize={font} textAnchor="middle">{metres(x)}</text>)}
                 {ticksY.map((y) => <text key={`ty${y}`} className="space-tick" x={-font * 0.6} y={y + font * 0.35} fontSize={font} textAnchor="end">{metres(y)}</text>)}
                 <defs><clipPath id="space-room-clip"><rect x={0} y={0} width={roomW} height={roomD} /></clipPath></defs>
-                {clearance > 0 && <g clipPath="url(#space-room-clip)">{layout.items.map((item) => (
+                {clearance > 0 && <g clipPath="url(#space-room-clip)">{floor.items.map((item) => (
                   <rect key={`c${item.id}`} className="space-clearance" x={item.x - clearance} y={item.y - clearance}
                     width={item.w + clearance * 2} height={item.d + clearance * 2} rx={clearance / 3} />
                 ))}</g>}
                 <rect className="space-wall" x={0} y={0} width={roomW} height={roomD} />
-                {layout.items.map((item) => {
+                {floor.items.map((item) => {
                   const tone = typeByKey.get(item.type)?.tone ?? 4;
                   const state = analysis.overlapping.has(item.id) || analysis.outside.has(item.id) ? ' overlap' : analysis.cramped.has(item.id) ? ' cramped' : '';
                   const size = Math.min(font, item.w / 5, item.d / 3.2);
@@ -600,13 +700,18 @@ function LayoutEditor({ store, layout, layouts, onSelect, onError }: {
 
           <div className="space-bottom">
             <section className="panel space-card">
-              <h2>{localized('Space summary', 'สรุปพื้นที่')}</h2>
+              <h2>{localized('Space summary', 'สรุปพื้นที่')} <small className="space-muted">· {floor.name}</small></h2>
               <dl className="space-stats">
-                <div><dt>{localized('Machines', 'จำนวนเครื่อง')}</dt><dd>{layout.items.length}</dd></div>
-                <div><dt>{localized('Machine footprint', 'พื้นที่ตัวเครื่อง')}</dt><dd>{metres(analysis.footprint / 100)} {localized('m²', 'ตร.ม.')} <small>({Math.round(analysis.footprintPercent)}%)</small></dd></div>
-                <div><dt>{localized('Incl. walking space', 'รวมระยะเดิน')}</dt><dd>{metres(analysis.withClearance / 100)} {localized('m²', 'ตร.ม.')} <small>({Math.round(analysis.usedPercent)}%)</small></dd></div>
-                <div><dt>{localized('Free floor', 'พื้นที่ว่าง')}</dt><dd>{metres(Math.max(analysis.freeArea, 0) / 100)} {localized('m²', 'ตร.ม.')}</dd></div>
+                <div><dt>{localized('Machines', 'จำนวนเครื่อง')}</dt><dd>{floor.items.length}</dd></div>
+                <div><dt>{localized('Machine footprint', 'พื้นที่ตัวเครื่อง')}</dt><dd>{squareMetres(analysis.footprint)} {localized('m²', 'ตร.ม.')} <small>({Math.round(analysis.footprintPercent)}%)</small></dd></div>
+                <div><dt>{localized('Incl. walking space', 'รวมระยะเดิน')}</dt><dd>{squareMetres(analysis.withClearance)} {localized('m²', 'ตร.ม.')} <small>({Math.round(analysis.usedPercent)}%)</small></dd></div>
+                <div><dt>{localized('Free floor', 'พื้นที่ว่าง')}</dt><dd>{squareMetres(Math.max(analysis.freeArea, 0))} {localized('m²', 'ตร.ม.')}</dd></div>
               </dl>
+              {multiFloor && (
+                <p className="space-total">
+                  {localized('All floors', 'รวมทุกชั้น')}: <strong>{totals.machines}</strong> {localized('machines', 'เครื่อง')} · <strong>{squareMetres(totals.area)}</strong> {localized('m²', 'ตร.ม.')} · {localized('used', 'ใช้ไป')} <strong>{totals.area ? Math.round((totals.used / totals.area) * 100) : 0}%</strong>
+                </p>
+              )}
               {issues > 0 && <p className="space-warning overlap">{localized('Some machines overlap or sit outside the floor.', 'มีเครื่องที่ทับกันหรืออยู่นอกพื้นที่')}</p>}
               {!issues && analysis.cramped.size > 0 && <p className="space-warning cramped">{localized(`${analysis.cramped.size} machines have less than ${metres(clearance)} m to walk around them.`, `มี ${analysis.cramped.size} เครื่องที่มีระยะเดินน้อยกว่า ${metres(clearance)} ม.`)}</p>}
               {counts.length > 0 && <ul className="space-counts">{counts.map(([key, count]) => <li key={key}><span>{typeName(key)}</span><strong>{count}</strong></li>)}</ul>}
@@ -634,6 +739,24 @@ function LayoutEditor({ store, layout, layouts, onSelect, onError }: {
                     <button type="button" onClick={() => duplicate(selected)}><Copy size={16} />{localized('Duplicate', 'ทำซ้ำ')}</button>
                     <button type="button" className="danger" onClick={() => remove(selected)}><Trash2 size={16} />{localized('Remove', 'ลบ')}</button>
                   </div>
+                  {multiFloor && (
+                    <label className="field"><span>{localized('Move to floor', 'ย้ายไปชั้น')}</span>
+                      <select value={floor.id} onChange={(event) => {
+                        const target = event.target.value;
+                        store.patch((current) => ({
+                          floors: current.floors.map((entry) => {
+                            if (entry.id === floor.id) return { ...entry, items: entry.items.filter((item) => item.id !== selected.id) };
+                            if (entry.id !== target) return entry;
+                            const moved = { ...selected, id: entry.items.some((item) => item.id === selected.id) ? newId() : selected.id,
+                              x: clamp(selected.x, 0, entry.roomW - selected.w), y: clamp(selected.y, 0, entry.roomD - selected.d) };
+                            return { ...entry, items: [...entry.items, moved] };
+                          }),
+                        }));
+                        setSelectedId(null);
+                      }}>
+                        {design.floors.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+                      </select></label>
+                  )}
                   <small className="space-muted">{localized('Drag to move. Arrow keys nudge 10 cm (Shift = 50 cm), R rotates.', 'ลากเพื่อย้าย ปุ่มลูกศรเลื่อนทีละ 10 ซม. (Shift = 50 ซม.) กด R เพื่อหมุน')}</small>
                 </>
               ) : (
@@ -647,12 +770,12 @@ function LayoutEditor({ store, layout, layouts, onSelect, onError }: {
   );
 }
 
-function SaveState({ store, layout }: { store: LayoutStore; layout: Layout }) {
+function SaveState({ store, design }: { store: DesignStore; design: Design }) {
   const language = useLanguage();
   if (store.status === 'conflict')
     return (
       <div className="space-save conflict" role="alert">
-        <span>{localized('A teammate saved a layout at the same time. Reload to see the latest version (your last change is not saved).', 'มีคนในทีมบันทึกแผนผังพร้อมกัน กดโหลดใหม่เพื่อดูเวอร์ชันล่าสุด (การแก้ไขล่าสุดของคุณยังไม่ถูกบันทึก)')}</span>
+        <span>{localized('A teammate saved this design at the same time. Reload to see the latest version (your last change is not saved).', 'มีคนในทีมบันทึกแบบนี้พร้อมกัน กดโหลดใหม่เพื่อดูเวอร์ชันล่าสุด (การแก้ไขล่าสุดของคุณยังไม่ถูกบันทึก)')}</span>
         <button type="button" onClick={() => void store.reload()}>{localized('Reload', 'โหลดใหม่')}</button>
       </div>
     );
@@ -663,12 +786,11 @@ function SaveState({ store, layout }: { store: LayoutStore; layout: Layout }) {
         <button type="button" onClick={store.retry}>{localized('Retry', 'ลองใหม่')}</button>
       </div>
     );
-  const when = new Intl.DateTimeFormat(language === 'th' ? 'th-TH' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(layout.updatedAt));
   return (
     <small className="space-muted space-save" role="status">
       {store.status === 'saving'
         ? localized('Saving…', 'กำลังบันทึก…')
-        : localized(`Shared with the team · saved ${when} by ${layout.updatedBy}`, `ทีมเห็นร่วมกัน · บันทึกล่าสุด ${when} โดย ${layout.updatedBy}`)}
+        : localized(`Shared with the team · saved ${dateTime(design.updatedAt, language)} by ${design.updatedBy}`, `ทีมเห็นร่วมกัน · บันทึกล่าสุด ${dateTime(design.updatedAt, language)} โดย ${design.updatedBy}`)}
     </small>
   );
 }
