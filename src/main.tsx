@@ -32,6 +32,7 @@ import {
   ExternalLink,
   Clock3,
   Newspaper,
+  LayoutGrid,
 } from 'lucide-react';
 import { DashboardPage } from './pages/Dashboard';
 import { InventoryPage, ProductPage, ProductForm } from './pages/Inventory';
@@ -42,6 +43,7 @@ import { CatalogChatsPage } from './pages/CatalogChats';
 import { InboxPage } from './pages/Inbox';
 import { InventoryAssistantPage } from './pages/InventoryAssistant';
 import { EquipmentGuidePage } from './pages/EquipmentGuide';
+import { SpacePlannerPage } from './pages/SpacePlanner';
 import { ChatBadge } from './components/ChatBadge';
 import { ExchangeRateProvider } from './components/UsdPrice';
 import { SettingsPage } from './pages/Settings';
@@ -61,7 +63,7 @@ const MetaPage = lazy(() => import('./pages/Meta').then(module => ({ default: mo
 const navigationGroups = [
   { label: 'Overview', items: [['/', 'Dashboard', LayoutDashboard]] },
   { label: 'Finance', items: [['/finance', 'Finance', Wallet], ['/sales-summary', 'Sales summary', BarChart3], ['/expenses', 'Expenses', ReceiptText]] },
-  { label: 'Products & inventory', items: [['/inventory', 'Inventory', Dumbbell], ['/catalogs', 'Catalogs', Share2], ['/equipment-guide', 'Equipment guide', BookOpenText]] },
+  { label: 'Products & inventory', items: [['/inventory', 'Inventory', Dumbbell], ['/catalogs', 'Catalogs', Share2], ['/equipment-guide', 'Equipment guide', BookOpenText], ['/space-designer', 'Gym space designer', LayoutGrid]] },
   { label: 'Customers & sales', items: [['/customers', 'Customers', Users], ['/sales', 'Sales', Kanban], ['/quotations', 'Quotations', FileText], ['/invoices', 'Invoices', FileCheck], ['/deliveries', 'Delivery notes', Truck], ['/followups', 'Follow-ups', CalendarClock], ['/calendar', 'Calendar & reminders', CalendarDays]] },
   { label: 'Tools', items: [['/chat', 'Team chat', MessageCircle], ['/catalog-chats', 'Customer chat', MessagesSquare], ['/inbox', 'Email inbox', Mail], ['/ai-search', 'AI product search', Sparkles], ['/news', 'News', Newspaper]] },
   { label: 'Meta / Facebook', items: [['/meta/inbox', 'Messenger Inbox', MessagesSquare], ['/meta/leads', 'Meta Leads', Users], ['/meta/ads', 'Ads Dashboard', LayoutDashboard], ['/meta/campaigns', 'Campaigns', FileText], ['/meta/insights', 'Page Insights', Globe2], ['/meta/content', 'Page Content', FileText], ['/meta/webhooks', 'Meta Webhooks', CalendarClock]] },
@@ -303,6 +305,7 @@ function AppLayout() {
               <Route path="/inventory" element={<InventoryPage />} />
               <Route path="/catalogs" element={<CatalogsPage />} />
               <Route path="/equipment-guide" element={<EquipmentGuidePage />} />
+              <Route path="/space-designer" element={<SpacePlannerPage />} />
               <Route path="/inventory/new" element={<ProductForm />} />
               <Route path="/inventory/:id" element={<ProductPage />} />
               <Route path="/inventory/:id/edit" element={<ProductForm />} />
