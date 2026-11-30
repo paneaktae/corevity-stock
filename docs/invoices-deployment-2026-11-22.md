@@ -243,3 +243,18 @@ User requested "Deploy เลย".
 - Worker `c0d80e3f` → `f5f95232-cc9e-4dcc-9517-b861b5e09781`; no secret or var changes.
 - Verified live: custom domain serves `index-Cz09hmQK.js` (matches `dist/client`, contains `space-designer`);
   `/space-designer` SPA route 200; anonymous `/api/products` 401.
+
+## Follow-up 2026-12-01: shared gym space designer layouts (5d7d4e0, migration 0051)
+
+User requested "Deploy เลย".
+
+- Migration `0051_space_layouts.sql`: `space_layouts` (room/clearance in cm, `items` JSON array, `version`
+  for optimistic concurrency, created/updated by + at).
+- API `/api/space-layouts` (GET list, POST, PUT `/:id` with `version` → 409 `LAYOUT_CHANGED` when stale,
+  DELETE `/:id`). Planner autosaves (~0.7 s after the last edit); browser-only layouts from f5f95232 can be
+  moved to the shared list from a banner.
+- D1 backup: `output/d1-backup-2026-12-01-pre-0051.sql` (local, gitignored; 2.8 MB; last migration 0050).
+- Checks: `npm run check`, 240 tests; import, autosave, conflict + reload, copy and delete tried locally.
+- Worker `f5f95232` → `219a8624-45c2-4bca-bb34-1e519b014c9a`; no secret or var changes.
+- Verified live: custom domain serves `index-iwjdihlW.js` (matches `dist/client`, calls `/space-layouts`);
+  anonymous GET/POST `/api/space-layouts` 401; table present on production D1 (0 layouts).
