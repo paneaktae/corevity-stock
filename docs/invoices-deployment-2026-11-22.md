@@ -258,3 +258,23 @@ User requested "Deploy เลย".
 - Worker `f5f95232` → `219a8624-45c2-4bca-bb34-1e519b014c9a`; no secret or var changes.
 - Verified live: custom domain serves `index-iwjdihlW.js` (matches `dist/client`, calls `/space-layouts`);
   anonymous GET/POST `/api/space-layouts` 401; table present on production D1 (0 layouts).
+
+## Follow-up 2026-12-01: space designer list page and multi-floor designs (7f6a40e, migration 0052)
+
+User requested "Deploy เลย".
+
+- `/space-designer` is now a list of designs (thumbnail, floors, machines, search, copy, delete);
+  `/space-designer/:id` opens the editor. Designs have 1–20 floors (own name, size and machines), floor tabs,
+  copy/delete/reorder floors, move a machine to another floor, all-floor totals.
+- Migration `0052_space_layout_floors.sql` rebuilds `space_layouts`: `room_width_cm`/`room_depth_cm`/`items`
+  replaced by `floors` JSON; each existing row became one floor `floor-1` "Floor 1" (version kept).
+  API adds `GET /api/space-layouts/:id`; bodies now carry `floors` (old shape is rejected with 422).
+- D1 backup: `output/d1-backup-2026-12-01-pre-0052.sql` (local, gitignored; 2.8 MB; last migration 0051;
+  1 layout "TEST", 400×500, 0 machines, version 6).
+- Built before migrating, then migration and `wrangler deploy` ran back to back to keep the schema/code gap short.
+- Checks: `npm run check`, 241 tests (incl. 0052 conversion test); list, create, floors, move between floors,
+  copy, delete and legacy import tried locally.
+- Worker `219a8624` → `5df50546-27c1-4767-b97a-2d65f3cf0502`; no secret or var changes.
+- Verified live: custom domain serves `index-CXj95L2b.js` (matches `dist/client`, has floor tabs);
+  `/space-designer` and `/space-designer/:id` 200; anonymous `/api/space-layouts` 401; "TEST" converted
+  to one floor on production D1 (version 6).
