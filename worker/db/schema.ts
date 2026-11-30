@@ -195,6 +195,7 @@ export const quotations = sqliteTable('quotations', {
   paymentTermsEn: text('payment_terms_en').notNull().default(''),
   deliveryTermsEn: text('delivery_terms_en').notNull().default(''),
   warrantyTermsEn: text('warranty_terms_en').notNull().default(''),
+  showBankAccount: integer('show_bank_account', { mode: 'boolean' }).notNull().default(false),
   notes: text('notes').notNull(),
   createdBy: text('created_by').notNull(),
   ...timestamps,

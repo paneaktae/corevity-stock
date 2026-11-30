@@ -49,6 +49,19 @@ describe('invoice print layout', () => {
     expect(html).not.toContain('Balance due');
   });
 
+  it('prints the bank account on a quotation only when asked, and labels the discount Special discount', () => {
+    const fonts = { latinRegular: '', latinBold: '', thaiRegular: '', thaiBold: '' };
+    const withBank = { ...doc, discount: 100, company: { ...doc.company, bankDetails: 'กสิกรไทย บจก. คอร์วิตี้', bankDetailsEn: 'Kasikornbank, Corevity Co., Ltd.', bankAccountNumber: '123-4-56789-0' } };
+    const plain = quotationPrintHtml(withBank, {}, fonts, 'en', (v) => translate(v, 'en'));
+    expect(plain).not.toContain('123-4-56789-0');
+    expect(plain).toContain('Special discount');
+    expect(plain).not.toContain('Quotation discount');
+    const shown = quotationPrintHtml(withBank, {}, fonts, 'en', (v) => translate(v, 'en'), { title: 'Quotation', englishTitle: 'QUOTATION', secondDateLabel: 'Valid until', showBankAccount: true });
+    expect(shown).toContain('<strong>Bank account name</strong><p>Kasikornbank, Corevity Co., Ltd.</p>');
+    expect(shown).toContain('<strong>Bank account number</strong><p>123-4-56789-0</p>');
+    expect(quotationPrintHtml(withBank, {}, fonts, 'th', (v) => translate(v, 'th'))).toContain('ส่วนลดพิเศษ');
+  });
+
   it('prints Thai or English regardless of the CRM language', () => {
     const options = {
       title: 'Invoice',

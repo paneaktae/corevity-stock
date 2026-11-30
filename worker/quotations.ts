@@ -76,6 +76,7 @@ type QuoteRow = {
   payment_terms_en: string;
   delivery_terms_en: string;
   warranty_terms_en: string;
+  show_bank_account?: number;
   notes: string;
   created_by: string;
   created_at: string;
@@ -276,6 +277,7 @@ function toQuote(
     paymentTermsEn: row.payment_terms_en ?? '',
     deliveryTermsEn: row.delivery_terms_en ?? '',
     warrantyTermsEn: row.warranty_terms_en ?? '',
+    showBankAccount: !!row.show_bank_account,
     notes: row.notes,
     createdBy: row.created_by,
     createdAt: row.created_at,
@@ -553,9 +555,15 @@ function englishTermsStatement(
 ) {
   return database
     .prepare(
-      `UPDATE quotations SET payment_terms_en=?,delivery_terms_en=?,warranty_terms_en=? WHERE id=?${draftOnly ? " AND status='DRAFT'" : ''}`,
+      `UPDATE quotations SET payment_terms_en=?,delivery_terms_en=?,warranty_terms_en=?,show_bank_account=? WHERE id=?${draftOnly ? " AND status='DRAFT'" : ''}`,
     )
-    .bind(input.paymentTermsEn, input.deliveryTermsEn, input.warrantyTermsEn, quoteId);
+    .bind(
+      input.paymentTermsEn,
+      input.deliveryTermsEn,
+      input.warrantyTermsEn,
+      input.showBankAccount ? 1 : 0,
+      quoteId,
+    );
 }
 export async function salespersonName(database: D1Database, email: string) {
   const row = await database
@@ -973,7 +981,7 @@ quotationRoutes.post('/:id/duplicate', async (c) => {
     ).bind(newId,newNumber,row.customer_id,row.lead_id,'DRAFT',today,due,row.currency,row.customer_snapshot,JSON.stringify(newCompany),email,await salespersonName(c.env.DB,email),row.subtotal_minor,row.discount_minor,row.delivery_fee_minor,row.installation_fee_minor,row.other_charges_minor,row.vat_enabled,row.vat_rate_bps,row.tax_mode,row.vat_minor,row.grand_total_minor,row.payment_terms,row.delivery_terms,row.warranty_terms,row.notes,email,createdAt,createdAt);
     await c.env.DB.batch([
       insertQuote,
-      c.env.DB.prepare('UPDATE quotations SET payment_terms_en=?,delivery_terms_en=?,warranty_terms_en=? WHERE id=?').bind(row.payment_terms_en ?? '',row.delivery_terms_en ?? '',row.warranty_terms_en ?? '',newId),
+      c.env.DB.prepare('UPDATE quotations SET payment_terms_en=?,delivery_terms_en=?,warranty_terms_en=?,show_bank_account=? WHERE id=?').bind(row.payment_terms_en ?? '',row.delivery_terms_en ?? '',row.warranty_terms_en ?? '',row.show_bank_account ? 1 : 0,newId),
       ...newItems.map((item)=>itemStatement(c.env.DB,newId,item)),
       c.env.DB.prepare("INSERT INTO quotation_status_history(id,quotation_id,from_status,to_status,changed_by,created_at) VALUES(?,?,NULL,'DRAFT',?,?)").bind(id(),newId,email,createdAt),
       c.env.DB.prepare('INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) VALUES(?,?,?,?,?,?,?)').bind(id(),'quotation',newId,'duplicated',`Quotation ${newNumber} duplicated`,email,createdAt),

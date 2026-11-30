@@ -9,6 +9,7 @@ import { api, date, useData, useDebounce } from '../lib';
 import { getLanguage, t } from '../i18n';
 import { AddLink, Badge, Empty, ErrorBox, Field, Header, Loading } from '../components/ui';
 import { BilingualTermField, BilingualTermText } from '../components/BilingualTerms';
+import type { PrintOptions } from '../quotationPrint';
 
 type CustomerChoice = Pick<Customer, 'id' | 'name' | 'companyName' | 'contactName' | 'phone' | 'email' | 'billingAddress'>;
 type ProductChoice = Pick<Product, 'id' | 'sku' | 'brand' | 'model' | 'category' | 'condition' | 'targetBodyPart' | 'sellingPrice' | 'status' | 'shortDescription' | 'descriptionTh' | 'descriptionEn' | 'primaryImageId'>;
@@ -59,6 +60,7 @@ function blankForm(defaultVatRate = 7, query?: URLSearchParams): DraftForm {
     paymentTermsEn: '',
     deliveryTermsEn: '',
     warrantyTermsEn: '',
+    showBankAccount: false,
     notes: '',
   };
 }
@@ -91,6 +93,7 @@ function draftFromQuote(quote: Quotation): DraftForm {
     paymentTermsEn: quote.paymentTermsEn,
     deliveryTermsEn: quote.deliveryTermsEn,
     warrantyTermsEn: quote.warrantyTermsEn,
+    showBankAccount: quote.showBankAccount,
     notes: quote.notes,
   };
 }
@@ -210,7 +213,7 @@ export function QuotationForm() {
       blank.deliveryTermsEn=company.deliveryTermsEn??'';
       blank.warrantyTermsEn=company.warrantyTermsEn??'';
       const productId=queryParams.get('productId');
-      if(productId){api<ProductDetail>(`/products/${productId}`).then(({product,images})=>setForm({...blank,items:[{productId:product.id,imageId:images.find((photo)=>photo.isPrimary)?.id??images[0]?.id??null,displayName:quotationItemTitle(`${product.brand} ${product.model}`,product.targetBodyPart??''),description:product.shortDescription||product.descriptionTh||product.descriptionEn,quantity:1,unitPrice:String(product.sellingPrice),discount:''}]})).catch(()=>setForm(blank))}
+      if(productId){api<ProductDetail>(`/products/${productId}`).then(({product,images})=>setForm({...blank,items:[{productId:product.id,imageId:images.find((photo)=>photo.isPrimary)?.id??images[0]?.id??null,displayName:quotationItemTitle(`${product.brand} ${product.model}`,product.targetBodyPart??''),description:'',quantity:1,unitPrice:String(product.sellingPrice),discount:''}]})).catch(()=>setForm(blank))}
       else setForm(blank);
       setInitialized(true);
     }
@@ -231,7 +234,7 @@ export function QuotationForm() {
   function updateItem(index:number,item:DraftItem){setForm((current)=>({...current,items:current.items.map((old,i)=>i===index?item:old)}))}
   function addProduct(product:ProductChoice){
     if(form.items.some((item)=>item.productId===product.id))return;
-    setForm((current)=>({...current,items:[...current.items,{productId:product.id,imageId:product.primaryImageId??null,displayName:quotationItemTitle(`${product.brand} ${product.model}`,product.targetBodyPart??''),description:product.shortDescription||product.descriptionTh||product.descriptionEn,quantity:1,unitPrice:String(product.sellingPrice),discount:''}]}));
+    setForm((current)=>({...current,items:[...current.items,{productId:product.id,imageId:product.primaryImageId??null,displayName:quotationItemTitle(`${product.brand} ${product.model}`,product.targetBodyPart??''),description:'',quantity:1,unitPrice:String(product.sellingPrice),discount:''}]}));
     setProductQuery('');
   }
   async function submit(e:FormEvent){e.preventDefault();setError('');if(!form.customerId){setError(t('Select a customer.'));return}if(!form.items.length){setError(t('Add at least one product.'));return}setBusy(true);try{const payload={...form,discount:Number(form.discount||0),deliveryFee:Number(form.deliveryFee||0),installationFee:Number(form.installationFee||0),otherCharges:Number(form.otherCharges||0),items:itemPayload(form.items)};const saved=await api<Quotation>(quoteId?`/quotations/${quoteId}`:'/quotations',{method:quoteId?'PATCH':'POST',body:JSON.stringify(payload)});navigate(`/quotations/${saved.id}`)}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
@@ -263,16 +266,17 @@ export function QuotationForm() {
           {!form.items.length&&<div className="quotation-no-items">{t('Search inventory above to add equipment.')}</div>}
         </section>
         <section className="panel quotation-section"><h2>{t('Additional charges and tax')}</h2><div className="form-grid">
-          {([['discount','Quotation discount'],['deliveryFee','Delivery fee'],['installationFee','Installation fee'],['otherCharges','Other charges']] as const).map(([key,label])=><Field key={key} label={`${t(label)} (${form.currency})`}><input type="number" min="0" step="0.01" inputMode="decimal" value={form[key]||''} onChange={(e)=>setForm({...form,[key]:Number(e.target.value||0)})}/></Field>)}
+          {([['discount','Special discount'],['deliveryFee','Delivery fee'],['installationFee','Installation fee'],['otherCharges','Other charges']] as const).map(([key,label])=><Field key={key} label={`${t(label)} (${form.currency})`}><input type="number" min="0" step="0.01" inputMode="decimal" value={form[key]||''} onChange={(e)=>setForm({...form,[key]:Number(e.target.value||0)})}/></Field>)}
           <Field label={t('VAT rate (%)')}><input type="number" min="0" max="100" step="0.01" inputMode="decimal" value={form.vatRate} onChange={(e)=>setForm({...form,vatRate:Number(e.target.value||0)})}/></Field>
           <Field label={t('Tax calculation')}><select value={form.taxMode} onChange={(e)=>setForm({...form,taxMode:e.target.value as 'EXCLUSIVE'|'INCLUSIVE'})}><option value="EXCLUSIVE">{t('Tax exclusive')}</option><option value="INCLUSIVE">{t('Tax inclusive')}</option></select></Field>
         </div><label className="quotation-check"><input type="checkbox" checked={form.vatEnabled} onChange={(e)=>setForm({...form,vatEnabled:e.target.checked})}/>{t('Apply VAT')}</label></section>
         <section className="panel quotation-section"><h2>{t('Terms and notes')}</h2><p className="muted">{t('Write each term in Thai and English. Thai documents print the Thai text, English documents the English text.')}</p>
           {([['paymentTerms','paymentTermsEn','Payment terms'],['deliveryTerms','deliveryTermsEn','Delivery terms'],['warrantyTerms','warrantyTermsEn','Warranty terms']] as const).map(([thKey,enKey,label])=><BilingualTermField key={thKey} label={label} thai={form[thKey]} english={form[enKey]} onThai={(value)=>setForm({...form,[thKey]:value})} onEnglish={(value)=>setForm({...form,[enKey]:value})}/>)}
-        <Field label={t('Additional notes')}><textarea rows={3} value={form.notes} onChange={(e)=>setForm({...form,notes:e.target.value})}/></Field></section>
+        <Field label={t('Additional notes')}><textarea rows={3} value={form.notes} onChange={(e)=>setForm({...form,notes:e.target.value})}/></Field>
+        <label className="quotation-check"><input type="checkbox" checked={form.showBankAccount} onChange={(e)=>setForm({...form,showBankAccount:e.target.checked})}/>{t('Show bank account name and number on this quotation')}</label></section>
       </div>
       <aside className="panel quotation-summary"><h2>{t('Summary')}</h2>
-        {[[t('Subtotal'),summary.subtotal],[t('Quotation discount'),-Number(form.discount||0)],[t('Delivery fee'),Number(form.deliveryFee||0)],[t('Installation fee'),Number(form.installationFee||0)],[t('Other charges'),Number(form.otherCharges||0)],...(form.vatEnabled?[[t('Before tax'),summary.beforeTax],[t('VAT'),summary.vat]] as [string,number][]:[])].map(([label,value])=><div className="quotation-summary-line" key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value),form.currency)}</strong></div>)}
+        {[[t('Subtotal'),summary.subtotal],[t('Special discount'),-Number(form.discount||0)],[t('Delivery fee'),Number(form.deliveryFee||0)],[t('Installation fee'),Number(form.installationFee||0)],[t('Other charges'),Number(form.otherCharges||0)],...(form.vatEnabled?[[t('Before tax'),summary.beforeTax],[t('VAT'),summary.vat]] as [string,number][]:[])].map(([label,value])=><div className="quotation-summary-line" key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value),form.currency)}</strong></div>)}
         <div className="quotation-grand-total"><span>{t('Grand total')}</span><strong>{formatCurrency(summary.total,form.currency)}</strong></div>
         <div className="quotation-summary-actions"><button className="primary" disabled={busy}>{busy?t('Saving…'):t('Save draft')}</button><Link className="button" to={quoteId?`/quotations/${quoteId}`:'/quotations'}>{t('Cancel')}</Link></div>
         <small>{t('Rounding: nearest minor currency unit. Totals are recalculated on save.')}</small>
@@ -318,13 +322,14 @@ export function QuotationPage() {
       <div className="section-heading"><h2>{t('Quotation details')}</h2><Badge value={quote.status}/></div>
       <div className="quotation-facts">{[[t('Customer'),quote.customer.companyName||quote.customer.name],[t('Issue date'),date(quote.issueDate)],[t('Valid until'),date(quote.validUntil)],[t('Sales contact'),quote.salesContactName],[t('Status'),t(quote.status)]].map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
       <div className="quotation-detail-items"><h3>{t('Products')}</h3>{quote.items.map((item)=><div className="quotation-detail-item" key={item.id}>{item.imageAvailable?<img src={`/api/quotations/${quote.id}/items/${item.id}/image`} alt=""/>:<div className="quotation-image-placeholder"><FileText size={18}/></div>}<div className="grow"><strong>{quotationItemTitle(item.productName,item.specification)}</strong><small>{item.sku}</small><small>{item.quantity} × {formatCurrency(item.unitPrice,quote.currency)}</small>{item.productStatus==='SOLD'||item.productStatus==='RESERVED'?<span className="warning">{t(item.productStatus==='SOLD'?'This product is sold.':'This product is reserved.')}</span>:null}</div><strong>{formatCurrency(item.lineTotal,quote.currency)}</strong></div>)}</div>
-      <div className="quotation-detail-totals">{[[t('Subtotal'),quote.subtotal],[t('Quotation discount'),-quote.discount],[t('Delivery fee'),quote.deliveryFee],[t('Installation fee'),quote.installationFee],[t('Other charges'),quote.otherCharges],...(quote.vatEnabled?[[t('Before tax'),quote.beforeTax] as [string,number],[`${t('VAT')} (${quote.vatRate}%)`,quote.vatAmount] as [string,number]]:[])].map(([label,value])=><div key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value),quote.currency)}</strong></div>)}<div className="quotation-grand-total"><span>{t('Grand total')}</span><strong>{formatCurrency(quote.grandTotal,quote.currency)}</strong></div></div>
+      <div className="quotation-detail-totals">{[[t('Subtotal'),quote.subtotal],[t('Special discount'),-quote.discount],[t('Delivery fee'),quote.deliveryFee],[t('Installation fee'),quote.installationFee],[t('Other charges'),quote.otherCharges],...(quote.vatEnabled?[[t('Before tax'),quote.beforeTax] as [string,number],[`${t('VAT')} (${quote.vatRate}%)`,quote.vatAmount] as [string,number]]:[])].map(([label,value])=><div key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value),quote.currency)}</strong></div>)}<div className="quotation-grand-total"><span>{t('Grand total')}</span><strong>{formatCurrency(quote.grandTotal,quote.currency)}</strong></div></div>
       {([['Payment terms',quote.paymentTerms,quote.paymentTermsEn],['Delivery terms',quote.deliveryTerms,quote.deliveryTermsEn],['Warranty terms',quote.warrantyTerms,quote.warrantyTermsEn]] as const).map(([label,thai,english])=><BilingualTermText key={label} label={label} thai={thai} english={english}/>)}
       {quote.notes&&<div className="quotation-detail-term"><strong>{t('Additional notes')}</strong><p>{quote.notes}</p></div>}
+      {quote.showBankAccount&&<div className="quotation-detail-term"><strong>{t('Bank account')}</strong><p>{[quote.company.bankDetails,quote.company.bankAccountNumber].filter(Boolean).join(' · ')||t('Add the bank account in Settings.')}</p></div>}
       <div className="quotation-status-actions"><h3>{t('Change status')}</h3><div>{quotationStatuses.filter((status)=>status!==quote.status).map((status)=><button key={status} type="button" disabled={busy} onClick={()=>void changeStatus(status)}>{t(status)}</button>)}</div></div>
       <div className="quotation-history"><h3>{t('Status history')}</h3>{quote.history.map((entry)=><div key={entry.id}><span>{date(entry.createdAt)}</span><strong>{entry.fromStatus?t(entry.fromStatus):t('Created')} → {t(entry.toStatus)}</strong><small>{entry.changedBy}</small></div>)}</div>
     </div>
-    {showPdf&&<section className="panel quotation-pdf-panel"><div className="section-heading"><h2>{t('PDF preview')}</h2><button type="button" onClick={()=>setShowPdf(false)}>{t('Close')}</button></div>{assetsBusy?<Loading/>:<Suspense fallback={<Loading/>}><Pdf quote={quote} assets={pdfAssets}/></Suspense>}</section>}
+    {showPdf&&<section className="panel quotation-pdf-panel"><div className="section-heading"><h2>{t('PDF preview')}</h2><button type="button" onClick={()=>setShowPdf(false)}>{t('Close')}</button></div>{assetsBusy?<Loading/>:<Suspense fallback={<Loading/>}><Pdf quote={quote} assets={pdfAssets} options={{title:'Quotation',englishTitle:'QUOTATION',secondDateLabel:'Valid until',showBankAccount:quote.showBankAccount} satisfies PrintOptions}/></Suspense>}</section>}
     </div>
   </>;
 }

@@ -1,6 +1,7 @@
 import { Suspense, lazy, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, FileText, Paperclip, Search, Trash2, Upload } from 'lucide-react';
+import { ArrowLeft, FileText, Paperclip, Search, Trash2, Truck, Upload } from 'lucide-react';
+import { deliverableInvoiceStatuses } from '../../shared/delivery-notes';
 import {
   invoiceAttachmentLimit,
   invoiceAttachmentMaxBytes,
@@ -357,6 +358,7 @@ export function InvoicePage() {
     <Header title={invoice.invoiceNumber} subtitle={`${customerName(invoice)} · ${date(invoice.issueDate)}`} action={<div className="header-actions">
       <Link className="button" to={`/quotations/${invoice.quotationId}`}><FileText size={16} />{invoice.quotationNumber}</Link>
       {invoice.status === 'DRAFT' && <Link className="button" to={`/invoices/${invoice.id}/edit`}>{t('Edit draft')}</Link>}
+      {deliverableInvoiceStatuses.includes(invoice.status) && <Link className="button" to={`/deliveries/new?invoiceId=${encodeURIComponent(invoice.id)}`}><Truck size={16} />{t('Create delivery note')}</Link>}
       {invoice.status !== 'PAYMENT_COMPLETE' && <button type="button" className="danger" disabled={busy} onClick={() => void remove()}><Trash2 size={16} />{t('Delete invoice')}</button>}
       <button className="primary" type="button" onClick={() => setShowPdf((v) => !v)}><FileText size={16} />{showPdf ? t('Hide PDF') : t('Preview / download PDF')}</button>
     </div>} />
@@ -372,7 +374,7 @@ export function InvoicePage() {
         <strong>{formatCurrency(item.lineTotal, invoice.currency)}</strong>
       </div>)}</div>
       <div className="quotation-detail-totals">
-        {[[t('Subtotal'), invoice.subtotal], [t('Quotation discount'), -invoice.discount], [t('Delivery fee'), invoice.deliveryFee], [t('Installation fee'), invoice.installationFee], [t('Other charges'), invoice.otherCharges], ...(invoice.vatEnabled ? [[t('Before tax'), invoice.beforeTax] as [string, number], [`${t('VAT')} (${invoice.vatRate}%)`, invoice.vatAmount] as [string, number]] : [])].map(([label, value]) => <div key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value), invoice.currency)}</strong></div>)}
+        {[[t('Subtotal'), invoice.subtotal], [t('Special discount'), -invoice.discount], [t('Delivery fee'), invoice.deliveryFee], [t('Installation fee'), invoice.installationFee], [t('Other charges'), invoice.otherCharges], ...(invoice.vatEnabled ? [[t('Before tax'), invoice.beforeTax] as [string, number], [`${t('VAT')} (${invoice.vatRate}%)`, invoice.vatAmount] as [string, number]] : [])].map(([label, value]) => <div key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value), invoice.currency)}</strong></div>)}
         <div className="quotation-grand-total"><span>{t('Grand total')}</span><strong>{formatCurrency(invoice.grandTotal, invoice.currency)}</strong></div>
         {invoice.depositAmount > 0 && <><div><span>{t('Deposit')}</span><strong>{formatCurrency(invoice.depositAmount, invoice.currency)}</strong></div><div><span>{t('Balance due')}</span><strong>{formatCurrency(balance, invoice.currency)}</strong></div></>}
       </div>
@@ -499,7 +501,7 @@ export function InvoiceForm() {
           })}</div>
         </section>
         <section className="panel quotation-section"><h2>{t('Additional charges and tax')}</h2><div className="form-grid">
-          {([['discount', 'Quotation discount'], ['deliveryFee', 'Delivery fee'], ['installationFee', 'Installation fee'], ['otherCharges', 'Other charges']] as const).map(([key, label]) => <Field key={key} label={`${t(label)} (${invoice.currency})`}><input type="number" min="0" step="0.01" inputMode="decimal" value={draft[key] || ''} onChange={(e) => setForm({ ...draft, [key]: Number(e.target.value || 0) })} /></Field>)}
+          {([['discount', 'Special discount'], ['deliveryFee', 'Delivery fee'], ['installationFee', 'Installation fee'], ['otherCharges', 'Other charges']] as const).map(([key, label]) => <Field key={key} label={`${t(label)} (${invoice.currency})`}><input type="number" min="0" step="0.01" inputMode="decimal" value={draft[key] || ''} onChange={(e) => setForm({ ...draft, [key]: Number(e.target.value || 0) })} /></Field>)}
           <Field label={t('VAT rate (%)')}><input type="number" min="0" max="100" step="0.01" inputMode="decimal" value={draft.vatRate} onChange={(e) => setForm({ ...draft, vatRate: Number(e.target.value || 0) })} /></Field>
           <Field label={t('Tax calculation')}><select value={draft.taxMode} onChange={(e) => setForm({ ...draft, taxMode: e.target.value as 'EXCLUSIVE' | 'INCLUSIVE' })}><option value="EXCLUSIVE">{t('Tax exclusive')}</option><option value="INCLUSIVE">{t('Tax inclusive')}</option></select></Field>
         </div><label className="quotation-check"><input type="checkbox" checked={draft.vatEnabled} onChange={(e) => setForm({ ...draft, vatEnabled: e.target.checked })} />{t('Apply VAT')}</label></section>
@@ -508,7 +510,7 @@ export function InvoiceForm() {
         <Field label={t('Additional notes')}><textarea rows={3} value={draft.notes} onChange={(e) => setForm({ ...draft, notes: e.target.value })} /></Field></section>
       </div>
       <aside className="panel quotation-summary"><h2>{t('Summary')}</h2>
-        {[[t('Subtotal'), summary.subtotal], [t('Quotation discount'), -Number(draft.discount || 0)], [t('Delivery fee'), Number(draft.deliveryFee || 0)], [t('Installation fee'), Number(draft.installationFee || 0)], [t('Other charges'), Number(draft.otherCharges || 0)], ...(draft.vatEnabled ? [[t('Before tax'), summary.beforeTax], [t('VAT'), summary.vat]] as [string, number][] : [])].map(([label, value]) => <div className="quotation-summary-line" key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value), invoice.currency)}</strong></div>)}
+        {[[t('Subtotal'), summary.subtotal], [t('Special discount'), -Number(draft.discount || 0)], [t('Delivery fee'), Number(draft.deliveryFee || 0)], [t('Installation fee'), Number(draft.installationFee || 0)], [t('Other charges'), Number(draft.otherCharges || 0)], ...(draft.vatEnabled ? [[t('Before tax'), summary.beforeTax], [t('VAT'), summary.vat]] as [string, number][] : [])].map(([label, value]) => <div className="quotation-summary-line" key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value), invoice.currency)}</strong></div>)}
         <div className="quotation-grand-total"><span>{t('Grand total')}</span><strong>{formatCurrency(summary.total, invoice.currency)}</strong></div>
         {Number(draft.depositAmount || 0) > 0 && <><div className="quotation-summary-line"><span>{t('Deposit')}</span><strong>{formatCurrency(Number(draft.depositAmount), invoice.currency)}</strong></div><div className="quotation-summary-line"><span>{t('Balance due')}</span><strong>{formatCurrency(Math.max(0, summary.total - Number(draft.depositAmount)), invoice.currency)}</strong></div></>}
         <div className="quotation-summary-actions"><button className="primary" disabled={busy}>{busy ? t('Saving…') : t('Save draft')}</button><Link className="button" to={`/invoices/${invoice.id}`}>{t('Cancel')}</Link></div>

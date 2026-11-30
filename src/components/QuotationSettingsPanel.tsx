@@ -213,7 +213,7 @@ export function QuotationSettingsPanel() {
           return (
             <Fragment key={thKey}>
               <BilingualTermField
-                label={thKey === 'bankDetails' ? `${t(label)} (${t('shown on invoices only')})` : label}
+                label={thKey === 'bankDetails' ? `${t(label)} (${t('on invoices; optional on quotations')})` : label}
                 thai={form[thKey]}
                 english={form[enKey]}
                 onThai={(value) => update(thKey, value)}
@@ -222,7 +222,7 @@ export function QuotationSettingsPanel() {
                 onTranslate={translating ? undefined : () => void autoEnglish(term)}
               />
               {thKey === 'bankDetails' && (
-                <Field label={`${t('Bank account number')} (${t('shown on invoices only')})`}>
+                <Field label={`${t('Bank account number')} (${t('on invoices; optional on quotations')})`}>
                   <input
                     inputMode="numeric"
                     placeholder="123-4-56789-0"

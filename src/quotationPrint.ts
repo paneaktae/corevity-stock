@@ -102,7 +102,7 @@ export type PrintOptions = {
   afterTotal?: [label: string, value: number][];
   /** Hide the "this product is sold/reserved" notes (expected on invoices). */
   hideStockNotes?: boolean;
-  /** Print the bank account name and number (invoices only). */
+  /** Print the bank account name and number (always on invoices, optional on quotations). */
   showBankAccount?: boolean;
 };
 export const quotationPrintOptions: PrintOptions = {
@@ -137,7 +137,7 @@ export function quotationPrintHtml(
     }).format(new Date(`${value.slice(0, 10)}T12:00:00+07:00`));
   const totalRows: [string, number][] = [
     ['Subtotal', quote.subtotal],
-    ['Quotation discount', -quote.discount],
+    ['Special discount', -quote.discount],
     ['Delivery fee', quote.deliveryFee],
     ['Installation fee', quote.installationFee],
     ['Other charges', quote.otherCharges],

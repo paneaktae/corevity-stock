@@ -45,6 +45,8 @@ export const quotationInput = z
     paymentTermsEn: z.string().trim().max(2000).default(''),
     deliveryTermsEn: z.string().trim().max(2000).default(''),
     warrantyTermsEn: z.string().trim().max(2000).default(''),
+    /** Print the bank account name and number from Settings on this quotation. */
+    showBankAccount: z.boolean().default(false),
     notes: z.string().trim().max(5000).default(''),
   })
   .strict()
@@ -142,6 +144,7 @@ export type Quotation = {
   paymentTermsEn: string;
   deliveryTermsEn: string;
   warrantyTermsEn: string;
+  showBankAccount: boolean;
   notes: string;
   createdBy: string;
   createdAt: string;

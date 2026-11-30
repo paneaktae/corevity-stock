@@ -350,7 +350,7 @@ export function QuotationDocument({
         <View style={styles.totals} wrap={false}>
           {[
             ['Subtotal', quote.subtotal],
-            ['Quotation discount', -quote.discount],
+            ['Special discount', -quote.discount],
             ['Delivery fee', quote.deliveryFee],
             ['Installation fee', quote.installationFee],
             ['Other charges', quote.otherCharges],

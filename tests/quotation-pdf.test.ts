@@ -18,7 +18,7 @@ const quote: Quotation = {
   })),
   subtotal: 60000, discount: 0, deliveryFee: 0, installationFee: 0, otherCharges: 0,
   vatEnabled: true, vatRate: 7, taxMode: 'EXCLUSIVE', vatAmount: 4200, grandTotal: 64200, beforeTax: 60000,
-  paymentTerms: '50% deposit', deliveryTerms: '', warrantyTerms: '', paymentTermsEn: '', deliveryTermsEn: '', warrantyTermsEn: '', notes: '', createdBy: 'tester', createdAt: '', updatedAt: '',
+  paymentTerms: '50% deposit', deliveryTerms: '', warrantyTerms: '', paymentTermsEn: '', deliveryTermsEn: '', warrantyTermsEn: '', showBankAccount: false, notes: '', createdBy: 'tester', createdAt: '', updatedAt: '',
   history: [],
 };
 
