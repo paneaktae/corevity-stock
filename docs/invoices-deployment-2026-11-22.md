@@ -195,3 +195,21 @@ User requested "ขึ้น production เลย" (deploy to production).
   anonymous `/api/dashboard` and `/api/invoices?due=OVERDUE` 401; new columns and indexes present on
   production D1; reminder query ran read-only (1 open invoice, none overdue or due within 3 days).
   Production had 0 leads, so the backfill changed no rows.
+
+## Follow-up 2026-11-30: delivery notes (17af1ed, migration 0049)
+
+User requested "ขึ้น production เลย" (deploy to production).
+
+- Migration `0049_delivery_notes.sql`: `delivery_notes`, `delivery_note_items`, `delivery_note_sequences`;
+  partial unique index `delivery_note_items_active_line_idx` (one open delivery note per invoice line).
+- `/api/deliveries` (list/filter, `source/:invoiceId`, create, detail, edit, status). Create only from
+  DEPOSIT_COMPLETE / PAYMENT_COMPLETE invoices; DELIVERED requires the receiver's name; invoices with
+  open delivery notes cannot be cancelled or deleted. New menu `/deliveries`, section on invoice pages,
+  Thai/English printable delivery note (no prices). Quotation print split into shared pieces; quotation
+  and invoice HTML output checked byte-identical before and after.
+- D1 backup: `output/d1-backup-2026-11-30-pre-0049.sql` (local, gitignored; 3.0 MB; last migration 0048).
+- Checks: `npm run check`, 237 tests; create (partial trip), print preview, mark delivered and list tried locally.
+- Worker `8571301c` → `de3862c7-d73a-488e-b5b5-d1b5d5402109`; no secret or var changes.
+- Verified live: custom domain serves `index-CUOfyZ3w.js` (matches `dist/client`, has `/deliveries`);
+  anonymous `/api/deliveries` and `/api/deliveries/source/x` 401; `/deliveries` SPA route 200; new tables
+  and index present on production D1 (0 delivery notes).
