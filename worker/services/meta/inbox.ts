@@ -649,7 +649,7 @@ metaInboxRoutes.post('/conversations/:id/lead', async (c) => {
   try {
     await c.env.DB.batch([
       c.env.DB.prepare(
-        "INSERT INTO leads(id,customer_id,title,status,assigned_to,estimated_value,last_contact_at,next_follow_up_at,viewing_at,notes,created_at,updated_at) VALUES(?,?,?,'NEW',?,?,?,?,?,?,?,?)",
+        "INSERT INTO leads(id,customer_id,title,status,assigned_to,estimated_value,last_contact_at,next_follow_up_at,viewing_at,notes,source,created_at,updated_at) VALUES(?,?,?,'NEW',?,?,?,?,?,?,'MESSENGER',?,?)",
       ).bind(
         id,
         input.customerId,

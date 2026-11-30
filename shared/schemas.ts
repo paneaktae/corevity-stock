@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { InvoiceReminderSummary } from './invoices';
 export const productStatuses = [
   'AVAILABLE',
   'NOT_AVAILABLE',
@@ -13,6 +14,31 @@ export const leadStatuses = [
   'WON',
   'LOST',
 ] as const;
+/** Where a lead first came from. '' means not recorded. */
+export const leadSources = [
+  'FACEBOOK',
+  'MESSENGER',
+  'LINE',
+  'WEBSITE',
+  'EMAIL',
+  'PHONE',
+  'WALK_IN',
+  'REFERRAL',
+  'OTHER',
+] as const;
+export type LeadSource = (typeof leadSources)[number];
+/** Why a lead was lost. Required when a lead moves to LOST. */
+export const lostReasons = [
+  'PRICE',
+  'CONDITION',
+  'COMPETITOR',
+  'NO_BUDGET',
+  'NO_RESPONSE',
+  'TIMING',
+  'NOT_AVAILABLE',
+  'OTHER',
+] as const;
+export type LostReason = (typeof lostReasons)[number];
 const text = z.string().trim().max(10000).default('');
 export const money = z
   .number()
@@ -95,6 +121,9 @@ export const leadInput = z.object({
   viewingAt: z.string().datetime().nullable().default(null),
   nextFollowUpAt: z.string().datetime().nullable().default(null),
   notes: text,
+  source: z.enum(['', ...leadSources]).default(''),
+  lostReason: z.enum(['', ...lostReasons]).default(''),
+  lostNote: z.string().trim().max(1000).default(''),
   productIds: z.array(z.string()).max(100).default([]),
 });
 export const descriptionSchema = z
@@ -251,6 +280,19 @@ export type Dashboard = {
   recentProducts: Product[];
   followups: Lead[];
   recentSales: Product[];
+  invoices: InvoiceReminderSummary;
+  leadSources: {
+    /** First Bangkok day counted (90 days including today). */
+    since: string;
+    sources: {
+      source: LeadInput['source'];
+      leads: number;
+      won: number;
+      lost: number;
+      wonValue: number;
+    }[];
+    lostReasons: { reason: LeadInput['lostReason']; count: number }[];
+  };
 };
 
 export const salespersonInput = z

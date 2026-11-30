@@ -8,7 +8,13 @@ import {
   invoiceAttachmentLimit,
   invoiceAttachmentMaxBytes,
   invoiceUpdateInput,
+  invoiceBalanceMinor,
+  invoiceDueSoonDays,
+  invoiceDueState,
+  daysBetween,
   type Invoice,
+  type InvoiceReminder,
+  type InvoiceReminderSummary,
   type InvoiceAttachment,
   type InvoiceItem,
   type InvoiceListItem,
@@ -294,6 +300,73 @@ function activity(
     .bind(id(), entityType, entityId, action, description, email, at);
 }
 
+/**
+ * Open invoices that are overdue or due within the due-soon window, by Bangkok day.
+ * With `salesEmail`, only invoices where that person is the sales contact.
+ */
+export async function invoiceReminders(
+  database: D1Database,
+  options: { today?: string; salesEmail?: string; limit?: number } = {},
+): Promise<InvoiceReminderSummary> {
+  const today = options.today ?? todayBangkok();
+  const until = dateAfter(today, invoiceDueSoonDays - 1);
+  const params: string[] = [until];
+  let mine = '';
+  if (options.salesEmail) {
+    mine = ' AND lower(sales_contact_email)=?';
+    params.push(options.salesEmail.trim().toLowerCase());
+  }
+  const rows = await database
+    .prepare(
+      `SELECT id,invoice_number,customer_snapshot,due_date,currency,status,grand_total_minor,deposit_minor,sales_contact_email,sales_contact_name
+       FROM invoices WHERE status IN ('ISSUED','DEPOSIT_COMPLETE') AND due_date<=?${mine} ORDER BY due_date,invoice_number`,
+    )
+    .bind(...params)
+    .all<
+      Pick<
+        InvoiceRow,
+        | 'id'
+        | 'invoice_number'
+        | 'customer_snapshot'
+        | 'due_date'
+        | 'currency'
+        | 'status'
+        | 'grand_total_minor'
+        | 'deposit_minor'
+        | 'sales_contact_email'
+        | 'sales_contact_name'
+      >
+    >();
+  const items: InvoiceReminder[] = [];
+  const totals = new Map<'THB' | 'USD', number>();
+  for (const row of rows.results) {
+    const dueState = invoiceDueState(row.status, row.due_date, today);
+    if (!dueState) continue;
+    const balance = invoiceBalanceMinor(row.status, row.grand_total_minor, row.deposit_minor);
+    if (dueState === 'OVERDUE') totals.set(row.currency, (totals.get(row.currency) ?? 0) + balance);
+    const customer = parse(row.customer_snapshot, emptyCustomer);
+    items.push({
+      id: row.id,
+      invoiceNumber: row.invoice_number,
+      customerName: customer.companyName || customer.name,
+      dueDate: row.due_date,
+      currency: row.currency,
+      status: row.status,
+      balanceDue: fromMinor(balance),
+      salesContactEmail: row.sales_contact_email,
+      salesContactName: row.sales_contact_name,
+      dueState,
+      daysOverdue: daysBetween(row.due_date, today),
+    });
+  }
+  return {
+    overdueCount: items.filter((item) => item.dueState === 'OVERDUE').length,
+    dueSoonCount: items.filter((item) => item.dueState === 'DUE_SOON').length,
+    overdueTotals: [...totals].map(([currency, amount]) => ({ currency, amount: fromMinor(amount) })),
+    items: items.slice(0, options.limit ?? 50),
+  };
+}
+
 export const invoiceRoutes = new Hono<AppEnv>();
 
 invoiceRoutes.get('/', async (c) => {
@@ -312,8 +385,21 @@ invoiceRoutes.get('/', async (c) => {
     where.push('i.status=?');
     params.push(status);
   }
+  const today = todayBangkok();
+  const dueQuery = c.req.query('due');
+  const due = dueQuery === 'OVERDUE' || dueQuery === 'DUE_SOON' ? dueQuery : null;
+  if (due) {
+    where.push("i.status IN ('ISSUED','DEPOSIT_COMPLETE')");
+    if (due === 'OVERDUE') {
+      where.push('i.due_date<?');
+      params.push(today);
+    } else {
+      where.push('i.due_date>=? AND i.due_date<=?');
+      params.push(today, dateAfter(today, invoiceDueSoonDays - 1));
+    }
+  }
   const rows = await c.env.DB.prepare(
-    `SELECT i.*,q.quotation_number FROM invoices i JOIN quotations q ON q.id=i.quotation_id${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY i.issue_date ${sort},i.created_at ${sort} LIMIT 500`,
+    `SELECT i.*,q.quotation_number FROM invoices i JOIN quotations q ON q.id=i.quotation_id${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY ${due ? `i.due_date ASC,` : ''}i.issue_date ${sort},i.created_at ${sort} LIMIT 500`,
   )
     .bind(...params)
     .all<InvoiceRow>();
@@ -332,6 +418,8 @@ invoiceRoutes.get('/', async (c) => {
         status: row.status,
         createdAt: row.created_at,
         total: fromMinor(row.grand_total_minor),
+        balanceDue: fromMinor(invoiceBalanceMinor(row.status, row.grand_total_minor, row.deposit_minor)),
+        dueState: invoiceDueState(row.status, row.due_date, today),
       }),
     ),
   );

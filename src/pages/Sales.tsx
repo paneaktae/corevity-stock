@@ -9,8 +9,11 @@ import {
   useSearchParams,
 } from 'react-router-dom';
 import { LayoutGrid, List, Clock, ArrowUpRight, Trash2 } from 'lucide-react';
+import { leadSourceLabel, lostReasonLabel } from '../leadLabels';
 import {
+  leadSources,
   leadStatuses,
+  lostReasons,
   type Lead,
   type LeadDetail,
   type LeadInput,
@@ -86,7 +89,11 @@ export function SalesPage() {
                     <small>{l.customerName}</small>
                     <h3>{l.title}</h3>
                     <small>{ownerName(l.assignedTo, salespeople)}</small>
+                    {l.source && <small>{leadSourceLabel(l.source)}</small>}
                     <strong>{money(l.estimatedValue)}</strong>
+                    {l.status === 'LOST' && l.lostReason && (
+                      <small>{lostReasonLabel(l.lostReason)}</small>
+                    )}
                     <p>
                       {l.products?.map((p) => p.model).join(', ') ||
                         t('No equipment linked')}
@@ -139,6 +146,9 @@ const blank: LeadFormValues = {
   nextFollowUpAt: null,
   viewingAt: null,
   notes: '',
+  source: '',
+  lostReason: '',
+  lostNote: '',
   productIds: [],
 };
 export function LeadForm() {
@@ -262,6 +272,59 @@ export function LeadForm() {
                   ))}
               </select>
             </Field>
+            <Field label={t('Lead source')} error={fields.source}>
+              <select
+                value={form.source}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    source: e.target.value as LeadInput['source'],
+                  })
+                }
+              >
+                <option value="">{t('Source not recorded')}</option>
+                {leadSources.map((source) => (
+                  <option key={source} value={source}>
+                    {leadSourceLabel(source)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {form.status === 'LOST' && (
+              <>
+                <Field
+                  label={t('Why was it lost? *')}
+                  error={fields.lostReason}
+                >
+                  <select
+                    required
+                    value={form.lostReason}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        lostReason: e.target.value as LeadInput['lostReason'],
+                      })
+                    }
+                  >
+                    <option value="">{t('Choose a reason')}</option>
+                    {lostReasons.map((reason) => (
+                      <option key={reason} value={reason}>
+                        {lostReasonLabel(reason)}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label={t('Lost reason details')} error={fields.lostNote}>
+                  <input
+                    maxLength={1000}
+                    value={form.lostNote}
+                    onChange={(e) =>
+                      setForm({ ...form, lostNote: e.target.value })
+                    }
+                  />
+                </Field>
+              </>
+            )}
             <Field
               label={t('Responsible salesperson')}
               error={fields.assignedTo}
@@ -369,6 +432,9 @@ export function LeadPage() {
   const [sold, setSold] = useState<string[]>([]);
   const [followup, setFollowup] = useState('');
   const [viewingAt, setViewingAt] = useState('');
+  const [losing, setLosing] = useState(false);
+  const [lostReason, setLostReason] = useState<LeadInput['lostReason']>('');
+  const [lostNote, setLostNote] = useState('');
   const nav = useNavigate();
   useEffect(() => {
     if (d) {
@@ -384,6 +450,7 @@ export function LeadPage() {
       await api(path, { method, body: JSON.stringify(body) });
       reload();
       setWinning(false);
+      setLosing(false);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -485,6 +552,18 @@ export function LeadPage() {
           <button
             disabled={busy || ['WON', 'LOST'].includes(l.status)}
             onClick={() => {
+              setWinning(false);
+              setLosing(!losing);
+            }}
+          >
+            {t('Mark lost')}
+          </button>
+        </div>
+        {losing && (
+          <form
+            className="ai-draft lost-reason-form"
+            onSubmit={(e) => {
+              e.preventDefault();
               if (
                 confirm(
                   t(
@@ -495,12 +574,50 @@ export function LeadPage() {
                 void action(`/leads/${id}`, {
                   status: 'LOST',
                   nextFollowUpAt: null,
+                  lostReason,
+                  lostNote,
                 });
             }}
           >
-            {t('Mark lost')}
-          </button>
-        </div>
+            <h3>{t('Why was it lost? *')}</h3>
+            <select
+              required
+              aria-label={t('Why was it lost? *')}
+              value={lostReason}
+              onChange={(e) =>
+                setLostReason(e.target.value as LeadInput['lostReason'])
+              }
+            >
+              <option value="">{t('Choose a reason')}</option>
+              {lostReasons.map((reason) => (
+                <option key={reason} value={reason}>
+                  {lostReasonLabel(reason)}
+                </option>
+              ))}
+            </select>
+            <input
+              aria-label={t('Lost reason details')}
+              placeholder={t('Details (optional), e.g. competitor price')}
+              maxLength={1000}
+              value={lostNote}
+              onChange={(e) => setLostNote(e.target.value)}
+            />
+            <div className="button-row">
+              <button type="button" onClick={() => setLosing(false)}>
+                {t('Cancel')}
+              </button>
+              <button className="danger" disabled={busy || !lostReason}>
+                {t('Confirm lost')}
+              </button>
+            </div>
+          </form>
+        )}
+        {l.status === 'LOST' && (
+          <p className="muted">
+            {t('Lost reason')}: <strong>{lostReasonLabel(l.lostReason)}</strong>
+            {l.lostNote ? ` · ${l.lostNote}` : ''}
+          </p>
+        )}
         {winning && (
           <div className="ai-draft">
             <h3>{t('Which equipment was actually sold?')}</h3>
@@ -558,6 +675,9 @@ export function LeadPage() {
           <p>
             {t('Responsible salesperson')}:{' '}
             {ownerName(l.assignedTo, salespeople)}
+          </p>
+          <p>
+            {t('Lead source')}: {leadSourceLabel(l.source)}
           </p>
           <Link className="text-link" to={`/customers/${d.customer.id}`}>
             {d.customer.name}

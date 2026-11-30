@@ -2672,6 +2672,72 @@ describe('invoice workflow', () => {
     expect((await request('/reports/sales?from=2026-12-01&to=2026-11-01')).status).toBe(422);
   });
 
+  it('flags open invoices that are overdue or due soon, with the balance still owed', async () => {
+    const db = await mf.getD1Database('DB');
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const shift = (days: number) => {
+      const value = new Date(`${today}T00:00:00Z`);
+      value.setUTCDate(value.getUTCDate() + days);
+      return value.toISOString().slice(0, 10);
+    };
+    const buyer = await customer();
+    const make = async (brand: string) => invoiceFor((await quoteFor(buyer.id, [(await product(brand)).id])).id);
+    const overdue = await make('Due Overdue');
+    const deposit = await make('Due Deposit');
+    const soon = await make('Due Soon');
+    const paid = await make('Due Paid');
+    const draft = await make('Due Draft');
+    const someoneElse = await make('Due Other Seller');
+    for (const invoice of [overdue, deposit, soon, paid, someoneElse]) await setStatus(invoice.id, 'ISSUED');
+    await db.prepare('UPDATE invoices SET deposit_minor=40000 WHERE id=?').bind(deposit.id).run();
+    expect((await setStatus(deposit.id, 'DEPOSIT_COMPLETE')).status).toBe(200);
+    expect((await setStatus(paid.id, 'PAYMENT_COMPLETE')).status).toBe(200);
+    const due = (invoiceId: string, day: string, seller = 'tester@example.test') =>
+      db.prepare('UPDATE invoices SET due_date=?, sales_contact_email=? WHERE id=?').bind(day, seller, invoiceId);
+    await db.batch([
+      due(overdue.id, shift(-5)),
+      due(deposit.id, shift(-1)),
+      due(soon.id, shift(2)),
+      due(paid.id, shift(-10)),
+      due(draft.id, shift(-10)),
+      due(someoneElse.id, shift(-3), 'second@example.test'),
+    ]);
+    type Listed = { id: string; dueState: string | null; balanceDue: number; total: number };
+    const overdueList = await json<Listed[]>(await request('/invoices?due=OVERDUE'));
+    const overdueIds = overdueList.map((row) => row.id);
+    expect(overdueIds).toEqual(expect.arrayContaining([overdue.id, deposit.id, someoneElse.id]));
+    expect(overdueIds).not.toContain(soon.id);
+    expect(overdueIds).not.toContain(paid.id);
+    expect(overdueIds).not.toContain(draft.id);
+    expect(overdueList.find((row) => row.id === overdue.id)).toMatchObject({ dueState: 'OVERDUE', balanceDue: overdue.grandTotal });
+    expect(overdueList.find((row) => row.id === deposit.id)?.balanceDue).toBe(deposit.grandTotal - 400);
+    const soonList = await json<Listed[]>(await request('/invoices?due=DUE_SOON'));
+    expect(soonList.map((row) => row.id)).toContain(soon.id);
+    expect(soonList.map((row) => row.id)).not.toContain(overdue.id);
+    const all = await json<Listed[]>(await request('/invoices'));
+    expect(all.find((row) => row.id === paid.id)?.dueState).toBeNull();
+    expect(all.find((row) => row.id === paid.id)?.balanceDue).toBe(0);
+
+    type Summary = { overdueCount: number; dueSoonCount: number; items: { id: string; dueState: string; daysOverdue: number }[] };
+    const dashboard = await json<{ invoices: Summary }>(await request('/dashboard'));
+    expect(dashboard.invoices.overdueCount).toBeGreaterThanOrEqual(3);
+    expect(dashboard.invoices.dueSoonCount).toBeGreaterThanOrEqual(1);
+    expect(dashboard.invoices.items.find((row) => row.id === overdue.id)).toMatchObject({ dueState: 'OVERDUE', daysOverdue: 5 });
+
+    const bell = await json<{ counts: { invoice: number }; items: { id: string; type: string; link: string }[] }>(await request('/notifications'));
+    const bellIds = bell.items.filter((item) => item.type === 'invoice').map((item) => item.id);
+    expect(bellIds).toEqual(expect.arrayContaining([`invoice:${overdue.id}`, `invoice:${deposit.id}`]));
+    expect(bellIds).not.toContain(`invoice:${someoneElse.id}`);
+    expect(bellIds).not.toContain(`invoice:${soon.id}`);
+    expect(bell.items.find((item) => item.id === `invoice:${overdue.id}`)?.link).toBe(`/invoices/${overdue.id}`);
+    // Reading the bell does not clear an unpaid invoice; paying it does.
+    await request('/notifications/read-all', 'POST');
+    const before = (await json<{ counts: { invoice: number } }>(await request('/notifications'))).counts.invoice;
+    expect(before).toBe(bell.counts.invoice);
+    expect((await setStatus(overdue.id, 'PAYMENT_COMPLETE')).status).toBe(200);
+    expect((await json<{ counts: { invoice: number } }>(await request('/notifications'))).counts.invoice).toBe(before - 1);
+  });
+
   it('does not invoice cancelled quotations', async () => {
     const buyer = await customer();
     const item = await product('Invoice Cancelled Quote');
@@ -3240,5 +3306,46 @@ describe('Private shared team chat', () => {
       mentions: [{ email: 'outsider@example.test', token: '@outsider' }],
     });
     expect(response.status).toBe(422);
+  });
+});
+
+describe('lead source and lost reason', () => {
+  type LeadRow = { id: string; status: string; source: string; lostReason: string; lostNote: string };
+  it('records where a lead came from and requires a reason when it is lost', async () => {
+    const buyer = await customer();
+    const base = { customerId: buyer.id, title: 'Source test', estimatedValue: 50000 };
+    expect((await request('/leads', 'POST', { ...base, source: 'TIKTOK' })).status).toBeGreaterThanOrEqual(400);
+    const created = await request('/leads', 'POST', { ...base, source: 'LINE' });
+    expect(created.status).toBe(201);
+    const lead = await json<LeadRow>(created);
+    expect(lead.source).toBe('LINE');
+    expect(lead.lostReason).toBe('');
+
+    expect((await request('/leads', 'POST', { ...base, status: 'LOST' })).status).toBe(422);
+    const lostOnCreate = await json<LeadRow>(await request('/leads', 'POST', { ...base, status: 'LOST', lostReason: 'NO_BUDGET' }));
+    expect(lostOnCreate.lostReason).toBe('NO_BUDGET');
+    // A reason sent for an open lead is not kept.
+    const open = await json<LeadRow>(await request('/leads', 'POST', { ...base, lostReason: 'PRICE', lostNote: 'x' }));
+    expect(open.lostReason).toBe('');
+    expect(open.lostNote).toBe('');
+
+    expect((await request(`/leads/${lead.id}`, 'PATCH', { status: 'LOST' })).status).toBe(422);
+    const lost = await request(`/leads/${lead.id}`, 'PATCH', { status: 'LOST', lostReason: 'COMPETITOR', lostNote: 'Cheaper elsewhere' });
+    expect(lost.status).toBe(200);
+    expect(await json<LeadRow>(lost)).toMatchObject({ status: 'LOST', lostReason: 'COMPETITOR', lostNote: 'Cheaper elsewhere', source: 'LINE' });
+    const detail = await json<{ activities: { description: string }[] }>(await request(`/leads/${lead.id}`));
+    expect(detail.activities.map((a) => a.description)).toContain('Lead moved to LOST (COMPETITOR)');
+    // Editing other fields of a lost lead keeps its reason.
+    expect(await json<LeadRow>(await request(`/leads/${lead.id}`, 'PATCH', { notes: 'later' }))).toMatchObject({ lostReason: 'COMPETITOR' });
+    expect((await request(`/leads/${lead.id}`, 'PATCH', { lostReason: '' })).status).toBe(422);
+
+    const dashboard = await json<{ leadSources: { sources: { source: string; leads: number; lost: number }[]; lostReasons: { reason: string; count: number }[] } }>(await request('/dashboard'));
+    const line = dashboard.leadSources.sources.find((row) => row.source === 'LINE');
+    expect(line?.leads).toBeGreaterThanOrEqual(1);
+    expect(line?.lost).toBeGreaterThanOrEqual(1);
+    expect(dashboard.leadSources.lostReasons.find((row) => row.reason === 'COMPETITOR')?.count).toBeGreaterThanOrEqual(1);
+
+    const reopened = await json<LeadRow>(await request(`/leads/${lead.id}`, 'PATCH', { status: 'CONTACTED' }));
+    expect(reopened).toMatchObject({ status: 'CONTACTED', lostReason: '', lostNote: '' });
   });
 });

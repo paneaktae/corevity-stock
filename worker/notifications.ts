@@ -1,13 +1,15 @@
 import { Hono } from 'hono';
 import type { AppEnv } from './auth';
 import { workspaceSalesEmails } from './services/line';
+import { invoiceReminders } from './invoices';
 import type { NotificationItem, NotificationsResponse } from '../shared/notifications';
 
 /**
  * Unread items for the header bell, for the signed-in person:
  * - emails they have not opened in the CRM (team members only, not junk),
  * - team chat messages from others after their read cursor (mentions flagged),
- * - Messenger conversations with unread customer messages (shared inbox).
+ * - Messenger conversations with unread customer messages (shared inbox),
+ * - overdue invoices where they are the sales contact (until paid or cancelled).
  * Customer catalog chats are added in the browser, where their read cursors live.
  */
 const LIST_LIMIT = 8;
@@ -28,7 +30,7 @@ notificationRoutes.get('/', async (c) => {
         .first<{ id: number }>()
     )?.id ?? 0;
   const unreadEmail = 'm.in_spam=0 AND NOT EXISTS (SELECT 1 FROM email_reads r WHERE r.message_id=m.id AND r.email=?)';
-  const [emailCount, emails, chatCount, chats, messengerCount, messenger] = await Promise.all([
+  const [emailCount, emails, chatCount, chats, messengerCount, messenger, invoices] = await Promise.all([
     isMember
       ? database.prepare(`SELECT COUNT(*) AS n FROM email_messages m WHERE ${unreadEmail}`).bind(email).first<{ n: number }>()
       : null,
@@ -64,7 +66,9 @@ notificationRoutes.get('/', async (c) => {
           )
           .all<{ id: string; name: string; unread: number; at: string; body: string | null }>()
       : null,
+    invoiceReminders(database, { salesEmail: email, limit: 200 }),
   ]);
+  const overdueInvoices = invoices.items.filter((row) => row.dueState === 'OVERDUE');
   const items: NotificationItem[] = [
     ...(emails?.results ?? []).map((row) => ({
       id: `email:${row.id}`,
@@ -101,12 +105,22 @@ notificationRoutes.get('/', async (c) => {
       at: row.at,
       link: '/meta/inbox',
     })),
+    ...overdueInvoices.slice(0, LIST_LIMIT).map((row) => ({
+      id: `invoice:${row.id}`,
+      type: 'invoice' as const,
+      title: `${row.invoiceNumber} · ${row.customerName}`,
+      body: `${row.currency} ${row.balanceDue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      at: `${row.dueDate}T00:00:00+07:00`,
+      link: `/invoices/${row.id}`,
+      daysOverdue: row.daysOverdue,
+    })),
   ];
   const response: NotificationsResponse = {
     counts: {
       email: emailCount?.n ?? 0,
       teamChat: chatCount?.n ?? 0,
       messenger: messengerCount?.n ?? 0,
+      invoice: overdueInvoices.length,
     },
     items,
   };

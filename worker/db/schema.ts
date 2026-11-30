@@ -1,4 +1,5 @@
 import { sqliteTable, text, integer, real, uniqueIndex, index } from 'drizzle-orm/sqlite-core';
+import { leadSources, lostReasons } from '../../shared/schemas';
 export * from './meta-schema';
 export * from './meta-workflow-schema';
 const timestamps = {
@@ -77,6 +78,13 @@ export const leads = sqliteTable('leads', {
   viewingAt: text('viewing_at'),
   nextFollowUpAt: text('next_follow_up_at'),
   notes: text('notes').notNull(),
+  source: text('source', { enum: ['', ...leadSources] })
+    .notNull()
+    .default(''),
+  lostReason: text('lost_reason', { enum: ['', ...lostReasons] })
+    .notNull()
+    .default(''),
+  lostNote: text('lost_note').notNull().default(''),
   ...timestamps,
 });
 export const leadProducts = sqliteTable('lead_products', {

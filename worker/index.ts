@@ -31,7 +31,7 @@ import { salespeopleRoutes } from './salespeople';
 import { chatRoutes } from './chat';
 import { lineRoutes } from './line-routes';
 import { quotationRoutes, quotationSettingsRoutes } from './quotations';
-import { invoiceRoutes } from './invoices';
+import { invoiceReminders, invoiceRoutes } from './invoices';
 import { reportRoutes } from './reports';
 import { notificationRoutes } from './notifications';
 import { catalogsRoutes, notifyCatalogChat } from './catalogs';
@@ -54,6 +54,7 @@ import {
   leadInput,
   generateInput,
   type Lead,
+  type Dashboard,
   type Product,
 } from '../shared/schemas';
 import { createDescriptionProvider } from './services/ai';
@@ -1022,6 +1023,12 @@ app.post('/api/leads', async (c) => {
   const { productIds, ...data } = leadInput.parse(await c.req.json());
   if (data.status === 'WON')
     fail(422, 'Create the lead first, then choose the items sold.');
+  if (data.status === 'LOST' && !data.lostReason)
+    fail(422, 'Choose why this lead was lost.');
+  if (data.status !== 'LOST') {
+    data.lostReason = '';
+    data.lostNote = '';
+  }
   if (data.assignedTo && !(await workspaceSalesEmails(c.env)).includes(data.assignedTo))
     fail(422, 'Choose an authorized salesperson.');
   await getCustomer(c, data.customerId);
@@ -1065,6 +1072,13 @@ app.patch('/api/leads/:id', async (c) => {
   if (lead.status === 'WON' && data.status && data.status !== 'WON')
     fail(409, 'Won deals cannot be reopened; inventory has already been sold.');
   if (data.status === lead.status) delete data.status;
+  const finalStatus = data.status ?? lead.status;
+  if (finalStatus === 'LOST' && !(data.lostReason ?? lead.lostReason))
+    fail(422, 'Choose why this lead was lost.');
+  if (finalStatus !== 'LOST' && (data.lostReason !== undefined || lead.lostReason)) {
+    data.lostReason = '';
+    data.lostNote = '';
+  }
   if (data.customerId && data.customerId !== lead.customerId)
     fail(422, 'Create a new lead to change the customer.');
   if (productIds) {
@@ -1099,7 +1113,9 @@ app.patch('/api/leads/:id', async (c) => {
         : data.status
           ? 'status_changed'
           : 'updated',
-      data.status ? `Lead moved to ${data.status}` : 'Lead details updated',
+      data.status
+        ? `Lead moved to ${data.status}${data.status === 'LOST' ? ` (${data.lostReason ?? lead.lostReason})` : ''}`
+        : 'Lead details updated',
     ),
   ]);
   return c.json(await getLead(c, lead.id));
@@ -1209,6 +1225,38 @@ app.get('/api/followups', async (c) => {
     ),
   });
 });
+/**
+ * Leads created in the last 90 days, by source: how many came in, how many
+ * were won and lost, and the won value. Lost reasons cover the same leads.
+ */
+function leadSourceSummary(leads: Lead[], today: string, timezone: string): Dashboard['leadSources'] {
+  const start = new Date(`${today}T00:00:00Z`);
+  start.setUTCDate(start.getUTCDate() - 89);
+  const since = start.toISOString().slice(0, 10);
+  const recent = leads.filter((l) => day(l.createdAt, timezone) >= since);
+  const bySource = new Map<string, Dashboard['leadSources']['sources'][number]>();
+  const reasons = new Map<string, number>();
+  for (const l of recent) {
+    const row = bySource.get(l.source) ?? { source: l.source, leads: 0, won: 0, lost: 0, wonValue: 0 };
+    row.leads += 1;
+    if (l.status === 'WON') {
+      row.won += 1;
+      row.wonValue = Math.round((row.wonValue + l.estimatedValue) * 100) / 100;
+    }
+    if (l.status === 'LOST') {
+      row.lost += 1;
+      reasons.set(l.lostReason, (reasons.get(l.lostReason) ?? 0) + 1);
+    }
+    bySource.set(l.source, row);
+  }
+  return {
+    since,
+    sources: [...bySource.values()].sort((a, b) => b.leads - a.leads),
+    lostReasons: [...reasons]
+      .map(([reason, count]) => ({ reason: reason as Lead['lostReason'], count }))
+      .sort((a, b) => b.count - a.count),
+  };
+}
 app.get('/api/dashboard', async (c) => {
   const all = await db(c)
     .select({
@@ -1255,6 +1303,8 @@ app.get('/api/dashboard', async (c) => {
     recentSales: sales
       .sort((a, b) => b.soldAt!.localeCompare(a.soldAt!))
       .slice(0, 5),
+    invoices: await invoiceReminders(c.env.DB, { limit: 6 }),
+    leadSources: leadSourceSummary(leads, today, c.env.BUSINESS_TIMEZONE),
   });
 });
 app.post('/api/products/:id/generate-description', async (c) => {

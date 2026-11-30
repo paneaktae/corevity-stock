@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AtSign, Bell, CheckCheck, Mail, MessageCircle, MessagesSquare, Store } from 'lucide-react';
+import { AtSign, Bell, CheckCheck, Mail, MessageCircle, MessagesSquare, ReceiptText, Store } from 'lucide-react';
 import type { NotificationItem, NotificationsResponse } from '../../shared/notifications';
 import { api } from '../lib';
-import { getLanguage, t } from '../i18n';
+import { getLanguage, localized, t } from '../i18n';
 import { markCatalogChatRead } from '../catalogChatRead';
 
 /** An unread customer (website / catalog) chat, tracked in this browser. */
@@ -17,8 +17,9 @@ export type UnreadCustomerChat = {
 };
 type BellItem = Omit<NotificationItem, 'type'> & { type: NotificationItem['type'] | 'customer_chat' };
 
-const icons = { email: Mail, team_chat: MessageCircle, messenger: MessagesSquare, customer_chat: Store } as const;
-const typeLabels = { email: 'Email', team_chat: 'Team chat', messenger: 'Messenger', customer_chat: 'Customer chat' } as const;
+const icons = { email: Mail, team_chat: MessageCircle, messenger: MessagesSquare, invoice: ReceiptText, customer_chat: Store } as const;
+const typeLabels = { email: 'Email', team_chat: 'Team chat', messenger: 'Messenger', invoice: 'Overdue invoice', customer_chat: 'Customer chat' } as const;
+const moreLinks = { email: '/inbox', team_chat: '/chat', messenger: '/meta/inbox', invoice: '/invoices?due=OVERDUE', customer_chat: '/catalog-chats' } as const;
 
 function timeAgo(value: string) {
   const seconds = Math.max(0, (Date.now() - new Date(value).getTime()) / 1000);
@@ -84,11 +85,17 @@ export function NotificationBell({ customerChats }: { customerChats: UnreadCusto
     email: data?.counts.email ?? 0,
     team_chat: data?.counts.teamChat ?? 0,
     messenger: data?.counts.messenger ?? 0,
+    invoice: data?.counts.invoice ?? 0,
     customer_chat: customerChats.length,
   };
-  const total = counts.email + counts.team_chat + counts.messenger + counts.customer_chat;
+  const total = counts.email + counts.team_chat + counts.messenger + counts.invoice + counts.customer_chat;
+  const unread = counts.email + counts.team_chat + counts.messenger + counts.customer_chat;
+  // Overdue invoices stay on top until paid; everything else is newest first.
+  const invoiceItems: BellItem[] = (data?.items ?? []).filter((item) => item.type === 'invoice');
   const items: BellItem[] = [
-    ...(data?.items ?? []),
+    ...invoiceItems,
+    ...[
+    ...(data?.items ?? []).filter((item) => item.type !== 'invoice'),
     ...customerChats.map((chat) => ({
       id: `customer:${chat.id}`,
       type: 'customer_chat' as const,
@@ -97,7 +104,8 @@ export function NotificationBell({ customerChats }: { customerChats: UnreadCusto
       at: chat.lastMessageAt,
       link: `/catalog-chats?thread=${encodeURIComponent(chat.id)}`,
     })),
-  ].sort((a, b) => b.at.localeCompare(a.at));
+    ].sort((a, b) => b.at.localeCompare(a.at)),
+  ];
   const shown = (type: BellItem['type']) => items.filter((item) => item.type === type).length;
   const more = (Object.keys(counts) as BellItem['type'][])
     .map((type) => ({ type, rest: counts[type] - shown(type) }))
@@ -144,7 +152,7 @@ export function NotificationBell({ customerChats }: { customerChats: UnreadCusto
         <div className="notification-panel" role="dialog" aria-label={t('Notifications')}>
           <div className="notification-panel-head">
             <strong>{t('Notifications')}</strong>
-            <button type="button" className="link-button" disabled={busy || !total} onClick={() => void markAllRead()}>
+            <button type="button" className="link-button" disabled={busy || !unread} onClick={() => void markAllRead()}>
               <CheckCheck size={15} />{t('Mark all as read')}
             </button>
           </div>
@@ -164,7 +172,12 @@ export function NotificationBell({ customerChats }: { customerChats: UnreadCusto
                           {item.mention && <span className="notification-mention"><AtSign size={11} />{t('mentioned you')}</span>}
                         </span>
                         <span className="notification-body">{item.body}</span>
-                        <small>{t(typeLabels[item.type])} · {timeAgo(item.at)}</small>
+                        <small>
+                          {t(typeLabels[item.type])} ·{' '}
+                          {item.type === 'invoice'
+                            ? localized(`${item.daysOverdue ?? 0} day(s) overdue`, `เลยกำหนด ${item.daysOverdue ?? 0} วัน`)
+                            : timeAgo(item.at)}
+                        </small>
                       </span>
                     </button>
                   </li>
@@ -175,12 +188,13 @@ export function NotificationBell({ customerChats }: { customerChats: UnreadCusto
           {more.length > 0 && (
             <div className="notification-more">
               {more.map(({ type, rest }) => (
-                <button key={type} type="button" className="link-button" onClick={() => openItem({ id: type, type, title: '', body: '', at: '', link: { email: '/inbox', team_chat: '/chat', messenger: '/meta/inbox', customer_chat: '/catalog-chats' }[type] })}>
+                <button key={type} type="button" className="link-button" onClick={() => openItem({ id: type, type, title: '', body: '', at: '', link: moreLinks[type] })}>
                   +{rest} {t(typeLabels[type])}
                 </button>
               ))}
             </div>
           )}
+          {counts.invoice > 0 && <p className="notification-note">{t('Overdue invoices stay here until they are paid or cancelled.')}</p>}
           {counts.messenger > 0 && <p className="notification-note">{t('Messenger is a shared inbox; open a conversation there to clear it.')}</p>}
         </div>
       )}

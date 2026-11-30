@@ -139,6 +139,60 @@ export type Invoice = {
     createdAt: string;
   }[];
 };
+/** Statuses that still have money to collect. */
+export const openInvoiceStatuses: readonly InvoiceStatus[] = ['ISSUED', 'DEPOSIT_COMPLETE'];
+/** Open invoices due within this many days (including today) count as due soon. */
+export const invoiceDueSoonDays = 3;
+export type InvoiceDueState = 'OVERDUE' | 'DUE_SOON' | null;
+
+/** Whole days from `from` to `to` (both YYYY-MM-DD); negative when `to` is earlier. */
+export function daysBetween(from: string, to: string) {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
+/**
+ * Overdue: open and the due date has passed (Bangkok business day).
+ * Due soon: open and due today or within the next few days.
+ */
+export function invoiceDueState(status: InvoiceStatus, dueDate: string, today: string): InvoiceDueState {
+  if (!openInvoiceStatuses.includes(status)) return null;
+  const days = daysBetween(today, dueDate);
+  if (days < 0) return 'OVERDUE';
+  if (days < invoiceDueSoonDays) return 'DUE_SOON';
+  return null;
+}
+
+/** Money still to collect: the full total, or the balance after a received deposit. */
+export function invoiceBalanceMinor(status: InvoiceStatus, grandTotalMinor: number, depositMinor: number) {
+  if (status === 'ISSUED') return grandTotalMinor;
+  if (status === 'DEPOSIT_COMPLETE') return Math.max(0, grandTotalMinor - depositMinor);
+  return 0;
+}
+
+/** An open invoice that is overdue or due soon, for the dashboard and bell. */
+export type InvoiceReminder = {
+  id: string;
+  invoiceNumber: string;
+  customerName: string;
+  dueDate: string;
+  currency: 'THB' | 'USD';
+  status: InvoiceStatus;
+  balanceDue: number;
+  salesContactEmail: string;
+  salesContactName: string;
+  dueState: Exclude<InvoiceDueState, null>;
+  /** Days past due (positive) or until due (zero or negative). */
+  daysOverdue: number;
+};
+export type InvoiceReminderSummary = {
+  overdueCount: number;
+  dueSoonCount: number;
+  /** Overdue balance per currency. */
+  overdueTotals: { currency: 'THB' | 'USD'; amount: number }[];
+  /** Overdue first (oldest due date first), then due soon. */
+  items: InvoiceReminder[];
+};
+
 export type InvoiceListItem = Pick<
   Invoice,
   | 'id'
@@ -152,7 +206,7 @@ export type InvoiceListItem = Pick<
   | 'currency'
   | 'status'
   | 'createdAt'
-> & { total: number };
+> & { total: number; balanceDue: number; dueState: InvoiceDueState };
 /** Invoice linked to a quotation, shown on the quotation page. */
 export type QuotationInvoiceLink = {
   id: string;

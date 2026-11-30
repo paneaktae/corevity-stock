@@ -138,7 +138,7 @@ export async function importMetaLead(
         now,
       ),
       env.DB.prepare(
-        "INSERT INTO leads(id,customer_id,title,status,assigned_to,estimated_value,notes,created_at,updated_at) VALUES(?,?,?,'NEW',?,?,?,?,?)",
+        "INSERT INTO leads(id,customer_id,title,status,assigned_to,estimated_value,notes,source,created_at,updated_at) VALUES(?,?,?,'NEW',?,?,?,'FACEBOOK',?,?)",
       ).bind(
         leadId,
         customerId,

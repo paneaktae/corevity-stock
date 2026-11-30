@@ -93,14 +93,28 @@ function printable(invoice: Invoice): PrintableDocument {
   return { ...invoice, quotationNumber: invoice.invoiceNumber, validUntil: invoice.dueDate, deliveryTerms: '', deliveryTermsEn: '' };
 }
 
+/** Overdue / due-soon badge with the balance still to collect. */
+function DueBadge({ invoice }: { invoice: InvoiceListItem }) {
+  if (!invoice.dueState) return null;
+  return <span className="invoice-due"><Badge value={invoice.dueState} /><small>{t('Balance due')} {formatCurrency(invoice.balanceDue, invoice.currency)}</small></span>;
+}
+
 export function InvoicesPage() {
+  const [params, setParams] = useSearchParams();
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [sort, setSort] = useState('newest');
+  const due = params.get('due') === 'OVERDUE' || params.get('due') === 'DUE_SOON' ? params.get('due')! : '';
   const search = useDebounce(query);
   const { data, error } = useData<InvoiceListItem[]>(
-    `/invoices?q=${encodeURIComponent(search)}&status=${status}&sort=${sort}`,
+    `/invoices?q=${encodeURIComponent(search)}&status=${status}&sort=${sort}&due=${due}`,
   );
+  const setDue = (value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set('due', value);
+    else next.delete('due');
+    setParams(next, { replace: true });
+  };
   return <>
     <Header title={t('Invoices')} subtitle={t('Invoices issued from quotations. Deposit and payment update stock.')} action={<AddLink to="/invoices/new">{t('Create invoice')}</AddLink>} />
     <div className="panel toolbar quotation-toolbar">
@@ -108,6 +122,11 @@ export function InvoicesPage() {
       <select aria-label={t('Filter by status')} value={status} onChange={(e) => setStatus(e.target.value)}>
         <option value="">{t('All invoice statuses')}</option>
         {invoiceStatuses.map((v) => <option key={v} value={v}>{t(v)}</option>)}
+      </select>
+      <select aria-label={t('Filter by due date')} value={due} onChange={(e) => setDue(e.target.value)}>
+        <option value="">{t('Any due date')}</option>
+        <option value="OVERDUE">{t('Overdue')}</option>
+        <option value="DUE_SOON">{t('Due soon')}</option>
       </select>
       <select aria-label={t('Sort by date')} value={sort} onChange={(e) => setSort(e.target.value)}>
         <option value="newest">{t('Newest first')}</option><option value="oldest">{t('Oldest first')}</option>
@@ -120,14 +139,14 @@ export function InvoicesPage() {
           <td><Link className="text-link" to={`/invoices/${invoice.id}`}><strong>{invoice.invoiceNumber}</strong></Link></td>
           <td><Link className="text-link" to={`/invoices/${invoice.id}`}>{customerName(invoice)}</Link></td>
           <td><Link className="text-link" to={`/quotations/${invoice.quotationId}`}>{invoice.quotationNumber}</Link></td>
-          <td>{date(invoice.issueDate)}</td><td>{date(invoice.dueDate)}</td>
+          <td>{date(invoice.issueDate)}</td><td>{date(invoice.dueDate)}<DueBadge invoice={invoice} /></td>
           <td className="quotation-money">{formatCurrency(invoice.total, invoice.currency)}</td><td><Badge value={invoice.status} /></td>
         </tr>)}</tbody>
       </table>
       <div className="quotation-cards">{data.map((invoice) => <Link className="quotation-card panel" key={invoice.id} to={`/invoices/${invoice.id}`}>
-        <div className="section-heading"><strong>{invoice.invoiceNumber}</strong><Badge value={invoice.status} /></div><span>{customerName(invoice)}</span><small>{invoice.quotationNumber} · {t('Due date')} {date(invoice.dueDate)}</small><strong>{formatCurrency(invoice.total, invoice.currency)}</strong>
+        <div className="section-heading"><strong>{invoice.invoiceNumber}</strong><Badge value={invoice.status} /></div><span>{customerName(invoice)}</span><small>{invoice.quotationNumber} · {t('Due date')} {date(invoice.dueDate)}</small><DueBadge invoice={invoice} /><strong>{formatCurrency(invoice.total, invoice.currency)}</strong>
       </Link>)}</div>
-    </div> : <Empty title={t('No invoices yet')}><p>{t('Open a quotation and choose Create invoice.')}</p></Empty>}
+    </div> : due ? <Empty title={due === 'OVERDUE' ? t('No overdue invoices') : t('No invoices due soon')}><p>{t('Every open invoice is within its due date.')}</p></Empty> : <Empty title={t('No invoices yet')}><p>{t('Open a quotation and choose Create invoice.')}</p></Empty>}
   </>;
 }
 

@@ -8,7 +8,10 @@ import {
   Wallet,
   Users,
   CalendarClock,
+  ReceiptText,
 } from 'lucide-react';
+import { leadSourceLabel, lostReasonLabel } from '../leadLabels';
+import { formatCurrency } from './Quotations';
 import type { Dashboard } from '../../shared/schemas';
 import { useData, money, date } from '../lib';
 import {
@@ -83,6 +86,26 @@ export function DashboardPage() {
         action={<AddLink to="/inventory/new">{t('Add equipment')}</AddLink>}
       />
       <ErrorBox message={error} />
+      {d.invoices.overdueCount > 0 && (
+        <Link className="attention attention-danger" to="/invoices?due=OVERDUE">
+          <ReceiptText size={21} />
+          <span>
+            <strong>
+              {localized(
+                `${d.invoices.overdueCount} invoice(s) are past their due date`,
+                `มีใบแจ้งหนี้เลยกำหนดชำระ ${d.invoices.overdueCount} ใบ`,
+              )}
+            </strong>
+            <small>
+              {t('Outstanding')}:{' '}
+              {d.invoices.overdueTotals
+                .map((total) => formatCurrency(total.amount, total.currency))
+                .join(' + ')}
+            </small>
+          </span>
+          <ArrowUpRight size={20} />
+        </Link>
+      )}
       {d.overdue > 0 && (
         <Link className="attention" to="/followups">
           <CalendarClock size={21} />
@@ -192,6 +215,114 @@ export function DashboardPage() {
             <Empty title={t("You're all caught up")}>
               <p>{t('No follow-ups scheduled.')}</p>
             </Empty>
+          )}
+        </section>
+      </div>
+      <div className="dashboard-grid">
+        <section className="panel">
+          <div className="section-heading">
+            <h2>{t('Invoices to collect')}</h2>
+            <SectionLink to="/invoices?due=OVERDUE">
+              {t('View all')}
+            </SectionLink>
+          </div>
+          {d.invoices.items.length ? (
+            d.invoices.items.map((invoice) => (
+              <Link
+                className="list-row"
+                key={invoice.id}
+                to={`/invoices/${invoice.id}`}
+              >
+                <div className="grow">
+                  <strong>{invoice.customerName}</strong>
+                  <small>
+                    {invoice.invoiceNumber}
+                    {invoice.salesContactName
+                      ? ` · ${invoice.salesContactName}`
+                      : ''}
+                  </small>
+                  <small className="due-date">
+                    <Clock size={12} />
+                    {invoice.dueState === 'OVERDUE'
+                      ? localized(
+                          `${invoice.daysOverdue} day(s) overdue`,
+                          `เลยกำหนด ${invoice.daysOverdue} วัน`,
+                        )
+                      : invoice.daysOverdue === 0
+                        ? t('Due today')
+                        : localized(
+                            `Due in ${-invoice.daysOverdue} day(s)`,
+                            `ครบกำหนดในอีก ${-invoice.daysOverdue} วัน`,
+                          )}
+                  </small>
+                </div>
+                <div className="recent-equipment-meta">
+                  <strong>
+                    {formatCurrency(invoice.balanceDue, invoice.currency)}
+                  </strong>
+                  <Badge value={invoice.dueState} />
+                </div>
+              </Link>
+            ))
+          ) : (
+            <Empty title={t('No payments waiting')}>
+              <p>
+                {t('No open invoices are overdue or due in the next 3 days.')}
+              </p>
+            </Empty>
+          )}
+          {d.invoices.dueSoonCount > 0 && (
+            <SectionLink to="/invoices?due=DUE_SOON">
+              {localized(
+                `${d.invoices.dueSoonCount} due in the next 3 days`,
+                `ครบกำหนดใน 3 วันนี้ ${d.invoices.dueSoonCount} ใบ`,
+              )}
+            </SectionLink>
+          )}
+        </section>
+        <section className="panel">
+          <div className="section-heading">
+            <h2>{t('Where leads come from')}</h2>
+            <small className="muted">{t('Last 90 days')}</small>
+          </div>
+          {d.leadSources.sources.length ? (
+            <table className="lead-source-table">
+              <thead>
+                <tr>
+                  <th>{t('Source')}</th>
+                  <th>{t('Leads')}</th>
+                  <th>{t('Won')}</th>
+                  <th>{t('Lost')}</th>
+                  <th>{t('Won value')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {d.leadSources.sources.map((row) => (
+                  <tr key={row.source || 'none'}>
+                    <td>{leadSourceLabel(row.source)}</td>
+                    <td>{row.leads}</td>
+                    <td>{row.won}</td>
+                    <td>{row.lost}</td>
+                    <td>{money(row.wonValue)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="muted">{t('No new leads in the last 90 days.')}</p>
+          )}
+          {d.leadSources.lostReasons.length > 0 && (
+            <>
+              <h3>{t('Why leads were lost')}</h3>
+              <ul className="lost-reason-list">
+                {d.leadSources.lostReasons.map((row) => (
+                  <li key={row.reason || 'none'}>
+                    <span>{lostReasonLabel(row.reason)}</span>
+                    <strong>{row.count}</strong>
+                  </li>
+                ))}
+              </ul>
+            </>
           )}
         </section>
       </div>
