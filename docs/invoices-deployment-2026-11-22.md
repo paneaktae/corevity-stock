@@ -174,3 +174,24 @@ User requested "Commit and deploy".
   anonymous `/api/notifications` and `read-all` 401; the notification SQL ran read-only on production
   without errors. Note: 31 LIVE Messenger conversations had `unread_count>0` at deploy time, so every
   bell starts with those until they are opened in Messenger Inbox.
+
+## Follow-up 2026-11-30: overdue invoice reminders, lead source and lost reason (d900634, migration 0048)
+
+User requested "ขึ้น production เลย" (deploy to production).
+
+- Migration `0048_lead_source_lost_reason.sql`: `leads.source`, `leads.lost_reason`, `leads.lost_note`
+  (CHECK-constrained, default `''`); Messenger / Lead Ads leads backfilled; indexes `leads_source_idx`
+  and partial `invoices_open_due_idx`.
+- Invoices: ISSUED / DEPOSIT_COMPLETE past `due_date` (Bangkok day) = overdue, due within 3 days =
+  due soon; balance = total, or total − deposit after DEPOSIT_COMPLETE. Dashboard banner + panel,
+  `/invoices?due=OVERDUE|DUE_SOON` filter and badges, header bell for the invoice's sales contact
+  (not cleared by mark-all-read).
+- Leads: source on the form and detail; Meta-created leads tagged automatically; LOST requires a reason
+  (API 422 otherwise), reopening clears it. Dashboard: last 90 days by source + lost reasons.
+- D1 backup: `output/d1-backup-2026-11-30-pre-0048.sql` (local, gitignored; 3.0 MB; last migration 0047).
+- Checks: `npm run check`, 233 tests; dashboard, invoice filter, bell and lost-reason flow tried locally.
+- Worker `9e3d5dfe` → `8571301c-6680-4cb2-ac27-d109f0ebf587`; no secret or var changes.
+- Verified live: custom domain serves `index-Cf686beo.js` (matches `dist/client`, contains the new panels);
+  anonymous `/api/dashboard` and `/api/invoices?due=OVERDUE` 401; new columns and indexes present on
+  production D1; reminder query ran read-only (1 open invoice, none overdue or due within 3 days).
+  Production had 0 leads, so the backfill changed no rows.
