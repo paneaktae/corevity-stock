@@ -213,3 +213,20 @@ User requested "ขึ้น production เลย" (deploy to production).
 - Verified live: custom domain serves `index-CUOfyZ3w.js` (matches `dist/client`, has `/deliveries`);
   anonymous `/api/deliveries` and `/api/deliveries/source/x` 401; `/deliveries` SPA route 200; new tables
   and index present on production D1 (0 delivery notes).
+
+## Follow-up 2026-12-01: quotation bank option, invoice delivery note button, Special discount (4c559a4, migration 0050)
+
+User requested "Yes, deploy".
+
+- Migration `0050_quotation_show_bank_account.sql`: `quotations.show_bank_account` (0/1, default 0).
+  Quotation form checkbox prints the Settings bank account name/number on that quotation; duplicates copy it.
+- Invoice page header: "Create delivery note" link for DEPOSIT_COMPLETE / PAYMENT_COMPLETE invoices.
+- English "Quotation discount" label renamed "Special discount" (quotations and invoices; Thai unchanged).
+- New quotation items no longer prefill Description from the product.
+- D1 backup: `output/d1-backup-2026-12-01-pre-0050.sql` (local, gitignored; 2.9 MB; last migration 0049).
+- Checks: `npm run check`, 238 tests; bank option save/print, invoice button visibility and empty
+  description tried locally.
+- Worker `de3862c7` → `c0d80e3f-c3f2-4eb9-9e0b-0af613e36da1`; no secret or var changes.
+- Verified live: custom domain serves `index-BsQA3GI3.js` (matches `dist/client`); `QuotationPdf-7YQRKQm9.js`
+  has "Special discount"; anonymous `/api/quotations` and `/api/invoices` 401; column present on
+  production D1 (5 quotations, all 0).
