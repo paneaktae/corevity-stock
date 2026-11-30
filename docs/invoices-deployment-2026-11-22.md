@@ -230,3 +230,16 @@ User requested "Yes, deploy".
 - Verified live: custom domain serves `index-BsQA3GI3.js` (matches `dist/client`); `QuotationPdf-7YQRKQm9.js`
   has "Special discount"; anonymous `/api/quotations` and `/api/invoices` 401; column present on
   production D1 (5 quotations, all 0).
+
+## Follow-up 2026-12-01: Gym space designer (75b7042, no migration)
+
+User requested "Deploy เลย".
+
+- New `/space-designer` page (Products & inventory → "Gym space designer" / "ออกแบบพื้นที่ยิม"): custom room
+  size, machine library with typical footprints, add from inventory, drag/rotate/resize, walking-space
+  clearance, density badge, overlap/too-close warnings, present (fullscreen) mode.
+- Front-end only: layouts are stored in the browser (`localStorage` key `corevity-space-layouts`), not D1.
+- Checks: `npm run check`, 238 tests; add, drag (real mouse), room presets, light/dark tried locally.
+- Worker `c0d80e3f` → `f5f95232-cc9e-4dcc-9517-b861b5e09781`; no secret or var changes.
+- Verified live: custom domain serves `index-Cz09hmQK.js` (matches `dist/client`, contains `space-designer`);
+  `/space-designer` SPA route 200; anonymous `/api/products` 401.
