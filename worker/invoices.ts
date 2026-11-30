@@ -36,6 +36,7 @@ import {
   type CompanyRow,
 } from './quotations';
 import { attachmentMime } from './finance';
+import { activeDeliveryNumbers } from './delivery-notes';
 
 function fail(status: 404 | 409 | 422, message: string): never {
   throw new HTTPException(status, { message });
@@ -713,6 +714,11 @@ invoiceRoutes.post('/:id/status', async (c) => {
   if (row.status === next) return c.json((await getInvoice(database, invoiceId)).invoice);
   if (!invoiceTransitions[row.status].includes(next))
     fail(409, `An invoice cannot move from ${row.status} to ${next}.`);
+  if (next === 'CANCELLED') {
+    const deliveries = await activeDeliveryNumbers(database, invoiceId);
+    if (deliveries.length)
+      fail(409, `Cancel the delivery notes for this invoice first: ${deliveries.join(', ')}.`);
+  }
 
   const email = authEmail(c);
   const now = timestamp();
@@ -879,6 +885,9 @@ invoiceRoutes.delete('/:id', async (c) => {
   const { row, items } = await getInvoice(database, invoiceId);
   if (row.status === 'PAYMENT_COMPLETE')
     fail(409, 'Paid invoices cannot be deleted because the products are sold on them.');
+  const deliveries = await activeDeliveryNumbers(database, invoiceId);
+  if (deliveries.length)
+    fail(409, `Cancel the delivery notes for this invoice first: ${deliveries.join(', ')}.`);
   const attachmentKeys = (
     await database
       .prepare('SELECT r2_key FROM invoice_attachments WHERE invoice_id=?')
@@ -908,6 +917,8 @@ invoiceRoutes.delete('/:id', async (c) => {
   statements.push(
     log('quotation', row.quotation_id, 'invoice_deleted', `Invoice ${row.invoice_number} (${row.status}) deleted`),
     guarded('UPDATE reservations SET invoice_id=NULL WHERE invoice_id=?', invoiceId),
+    // Cancelled delivery notes go with the invoice; their items cascade.
+    guarded("DELETE FROM delivery_notes WHERE invoice_id=? AND status='CANCELLED'", invoiceId),
     database
       .prepare('DELETE FROM invoices WHERE id=? AND status=?')
       .bind(invoiceId, row.status),

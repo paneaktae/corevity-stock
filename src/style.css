@@ -4250,7 +4250,19 @@ html[data-theme='dark'] .email-tag.replied { background: #172c4a; color: #9cc3ff
 .badge.rejected { background: #fee2e2; color: #b91c1c; }
 .badge.expired { background: #ffedd5; color: #9a4a07; }
 .badge.cancelled { background: #f1f1f1; color: #737373; text-decoration: line-through; }
-.badge.overdue { background: #fee2e2; color: #b42318; }
+.badge.overdue,
+.badge.late { background: #fee2e2; color: #b42318; }
+.badge.scheduled { background: #e0ecff; color: #1d4f9c; }
+.badge.out_for_delivery { background: #fdf0d3; color: #8a5a00; }
+.badge.delivered { background: #dcfce7; color: #166534; }
+html[data-theme='dark'] .badge.late { background: #4a1d1d; color: #fca5a5; }
+html[data-theme='dark'] .badge.scheduled { background: #1b3150; color: #9cc3ff; }
+html[data-theme='dark'] .badge.out_for_delivery { background: #3d3218; color: #f3cf7f; }
+html[data-theme='dark'] .badge.delivered { background: #163a27; color: #8fe0ad; }
+.delivery-count { display: block; margin-top: 2px; }
+.quotation-table td.delivery-address-cell { min-width: 180px; max-width: 260px; white-space: normal; font-size: 13px; }
+.delivery-when { margin-bottom: 14px; }
+.quotation-search-results > button:disabled { opacity: .55; cursor: not-allowed; }
 .badge.due_soon { background: #fdf0d3; color: #8a5a00; }
 html[data-theme='dark'] .badge.overdue { background: #4a1d1d; color: #fca5a5; }
 html[data-theme='dark'] .badge.due_soon { background: #3d3218; color: #f3cf7f; }

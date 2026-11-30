@@ -25,6 +25,7 @@ import {
   Wallet,
   ReceiptText,
   FileCheck,
+  Truck,
   BarChart3,
   LogOut,
   Globe2,
@@ -46,6 +47,7 @@ import { ExchangeRateProvider } from './components/UsdPrice';
 import { SettingsPage } from './pages/Settings';
 import { QuotationsPage, QuotationForm, QuotationPage } from './pages/Quotations';
 import { InvoicesPage, InvoicePage, InvoiceForm, InvoiceCreate } from './pages/Invoices';
+import { DeliveriesPage, DeliveryCreate, DeliveryEdit, DeliveryPage } from './pages/Deliveries';
 import { SalesReportPage } from './pages/SalesReport';
 import { CatalogsPage } from './pages/Catalogs';
 import { ExpenseCategoriesPage, ExpenseDetailPage, ExpenseFormPage, ExpensesPage, FinanceOverviewPage } from './pages/Finance';
@@ -60,7 +62,7 @@ const navigationGroups = [
   { label: 'Overview', items: [['/', 'Dashboard', LayoutDashboard]] },
   { label: 'Finance', items: [['/finance', 'Finance', Wallet], ['/sales-summary', 'Sales summary', BarChart3], ['/expenses', 'Expenses', ReceiptText]] },
   { label: 'Products & inventory', items: [['/inventory', 'Inventory', Dumbbell], ['/catalogs', 'Catalogs', Share2], ['/equipment-guide', 'Equipment guide', BookOpenText]] },
-  { label: 'Customers & sales', items: [['/customers', 'Customers', Users], ['/sales', 'Sales', Kanban], ['/quotations', 'Quotations', FileText], ['/invoices', 'Invoices', FileCheck], ['/followups', 'Follow-ups', CalendarClock], ['/calendar', 'Calendar & reminders', CalendarDays]] },
+  { label: 'Customers & sales', items: [['/customers', 'Customers', Users], ['/sales', 'Sales', Kanban], ['/quotations', 'Quotations', FileText], ['/invoices', 'Invoices', FileCheck], ['/deliveries', 'Delivery notes', Truck], ['/followups', 'Follow-ups', CalendarClock], ['/calendar', 'Calendar & reminders', CalendarDays]] },
   { label: 'Tools', items: [['/chat', 'Team chat', MessageCircle], ['/catalog-chats', 'Customer chat', MessagesSquare], ['/inbox', 'Email inbox', Mail], ['/ai-search', 'AI product search', Sparkles], ['/news', 'News', Newspaper]] },
   { label: 'Meta / Facebook', items: [['/meta/inbox', 'Messenger Inbox', MessagesSquare], ['/meta/leads', 'Meta Leads', Users], ['/meta/ads', 'Ads Dashboard', LayoutDashboard], ['/meta/campaigns', 'Campaigns', FileText], ['/meta/insights', 'Page Insights', Globe2], ['/meta/content', 'Page Content', FileText], ['/meta/webhooks', 'Meta Webhooks', CalendarClock]] },
   { label: 'Preferences', items: [['/settings', 'Settings', Settings]] },
@@ -321,6 +323,10 @@ function AppLayout() {
               <Route path="/invoices/new" element={<InvoiceCreate />} />
               <Route path="/invoices/:id" element={<InvoicePage />} />
               <Route path="/invoices/:id/edit" element={<InvoiceForm />} />
+              <Route path="/deliveries" element={<DeliveriesPage />} />
+              <Route path="/deliveries/new" element={<DeliveryCreate />} />
+              <Route path="/deliveries/:id" element={<DeliveryPage />} />
+              <Route path="/deliveries/:id/edit" element={<DeliveryEdit />} />
               <Route path="/followups" element={<FollowupsPage />} />
               <Route path="/calendar" element={<CalendarPage />} />
               <Route path="/chat" element={<ChatPage />} />

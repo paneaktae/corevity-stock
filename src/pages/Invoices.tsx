@@ -19,6 +19,7 @@ import { t } from '../i18n';
 import { AddLink, Badge, Empty, ErrorBox, Field, Header, Loading } from '../components/ui';
 import { BilingualTermField, BilingualTermText } from '../components/BilingualTerms';
 import { formatCurrency } from './Quotations';
+import { InvoiceDeliveries } from './Deliveries';
 
 type DraftItem = {
   id: string;
@@ -378,6 +379,7 @@ export function InvoicePage() {
       {([['Payment terms', invoice.paymentTerms, invoice.paymentTermsEn], ['Warranty terms', invoice.warrantyTerms, invoice.warrantyTermsEn]] as const).map(([label, thai, english]) => <BilingualTermText key={label} label={label} thai={thai} english={english} />)}
       {invoice.notes && <div className="quotation-detail-term"><strong>{t('Additional notes')}</strong><p>{invoice.notes}</p></div>}
       <InvoiceSlips invoice={invoice} onChange={reload} />
+      <InvoiceDeliveries invoiceId={invoice.id} invoiceStatus={invoice.status} />
       <div className="quotation-status-actions"><h3>{t('Change status')}</h3>
         {nextStatuses.length ? <div>{nextStatuses.map((next) => <button key={next} type="button" className={next === 'CANCELLED' ? 'danger' : next === 'ISSUED' ? '' : 'primary'} disabled={busy} onClick={() => void changeStatus(next)}>{t(actionLabels[next])}</button>)}</div> : <p className="muted">{t(invoice.status === 'PAYMENT_COMPLETE' ? 'Paid in full. The products are marked sold.' : 'This invoice is cancelled.')}</p>}
         <small>{t('Deposit complete reserves the products for this customer. Payment complete marks them sold.')}</small>

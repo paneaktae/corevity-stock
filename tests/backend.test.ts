@@ -2738,6 +2738,84 @@ describe('invoice workflow', () => {
     expect((await json<{ counts: { invoice: number } }>(await request('/notifications'))).counts.invoice).toBe(before - 1);
   });
 
+  describe('delivery notes', () => {
+    type Note = { id: string; deliveryNumber: string; status: string; items: { invoiceItemId: string; serialNumber: string }[]; collectOnDelivery: number; receivedBy: string; deliveredAt: string | null; invoiceStatus: string };
+    const details = { deliveryDate: '2026-12-05', timeSlot: '09:00-12:00', recipientName: 'Khun A', recipientPhone: '0800000000', deliveryAddress: 'Bangkok', installationRequired: true, collectOnDelivery: 0 };
+    async function deliverable(brands: string[], status: 'DEPOSIT_COMPLETE' | 'PAYMENT_COMPLETE') {
+      const buyer = await customer();
+      const items = [];
+      for (const brand of brands) items.push(await product(brand));
+      const invoice = await invoiceFor((await quoteFor(buyer.id, items.map((item) => item.id))).id);
+      await setStatus(invoice.id, 'ISSUED');
+      expect((await setStatus(invoice.id, status)).status).toBe(200);
+      return invoice;
+    }
+
+    it('only creates delivery notes from invoices with deposit or payment complete', async () => {
+      const buyer = await customer();
+      const draft = await invoiceFor((await quoteFor(buyer.id, [(await product('Delivery Draft')).id])).id);
+      const body = (invoice: Invoice) => ({ ...details, invoiceId: invoice.id, invoiceItemIds: invoice.items.map((item) => item.id) });
+      expect((await request('/deliveries', 'POST', body(draft))).status).toBe(409);
+      await setStatus(draft.id, 'ISSUED');
+      expect((await request('/deliveries', 'POST', body(draft))).status).toBe(409);
+      const paid = await deliverable(['Delivery Paid'], 'PAYMENT_COMPLETE');
+      const created = await request('/deliveries', 'POST', body(paid));
+      expect(created.status).toBe(201);
+      const note = await json<Note>(created);
+      expect(note.deliveryNumber).toMatch(/^DN-\d{4}-\d{4}$/);
+      expect(note.status).toBe('SCHEDULED');
+      expect(note.items).toHaveLength(1);
+    });
+
+    it('splits an invoice across trips but never puts a line on two open delivery notes', async () => {
+      const invoice = await deliverable(['Delivery Split A', 'Delivery Split B'], 'DEPOSIT_COMPLETE');
+      const [first, second] = invoice.items;
+      const source = await json<{ balanceDue: number; lines: { deliveryId: string | null }[] }>(await request(`/deliveries/source/${invoice.id}`));
+      expect(source.balanceDue).toBe(invoice.grandTotal);
+      const trip1 = await json<Note>(await request('/deliveries', 'POST', { ...details, invoiceId: invoice.id, invoiceItemIds: [first.id], collectOnDelivery: 500 }));
+      expect(trip1.collectOnDelivery).toBe(500);
+      expect((await request('/deliveries', 'POST', { ...details, invoiceId: invoice.id, invoiceItemIds: [first.id, second.id] })).status).toBe(409);
+      const other = await deliverable(['Delivery Other Invoice'], 'PAYMENT_COMPLETE');
+      expect((await request('/deliveries', 'POST', { ...details, invoiceId: invoice.id, invoiceItemIds: [other.items[0].id] })).status).toBe(422);
+      expect((await request('/deliveries', 'POST', { ...details, invoiceId: invoice.id, invoiceItemIds: [second.id] })).status).toBe(201);
+      // Cancelling frees the line for a new note.
+      expect((await request(`/deliveries/${trip1.id}/status`, 'POST', { status: 'CANCELLED' })).status).toBe(200);
+      expect((await request(`/deliveries/${trip1.id}`, 'PATCH', details)).status).toBe(409);
+      expect((await request('/deliveries', 'POST', { ...details, invoiceId: invoice.id, invoiceItemIds: [first.id] })).status).toBe(201);
+      const listed = await json<{ id: string; status: string }[]>(await request(`/deliveries?invoiceId=${invoice.id}`));
+      expect(listed).toHaveLength(3);
+      expect(listed.filter((row) => row.status === 'CANCELLED')).toHaveLength(1);
+    });
+
+    it('records who received the delivery and blocks cancelling or deleting its invoice', async () => {
+      const invoice = await deliverable(['Delivery Done'], 'DEPOSIT_COMPLETE');
+      const note = await json<Note>(await request('/deliveries', 'POST', { ...details, invoiceId: invoice.id, invoiceItemIds: [invoice.items[0].id] }));
+      expect((await setStatus(invoice.id, 'CANCELLED')).status).toBe(409);
+      expect((await request(`/invoices/${invoice.id}`, 'DELETE')).status).toBe(409);
+      const edited = await request(`/deliveries/${note.id}`, 'PATCH', { ...details, deliveryDate: '2026-12-06', mapUrl: 'javascript:alert(1)' });
+      expect(edited.status).toBeGreaterThanOrEqual(400);
+      expect((await request(`/deliveries/${note.id}`, 'PATCH', { ...details, deliveryDate: '2026-12-06' })).status).toBe(200);
+      expect((await request(`/deliveries/${note.id}/status`, 'POST', { status: 'OUT_FOR_DELIVERY' })).status).toBe(200);
+      expect((await request(`/deliveries/${note.id}/status`, 'POST', { status: 'DELIVERED' })).status).toBe(422);
+      const done = await json<Note>(await request(`/deliveries/${note.id}/status`, 'POST', { status: 'DELIVERED', receivedBy: 'Khun B', completionNotes: 'Installed' }));
+      expect(done).toMatchObject({ status: 'DELIVERED', receivedBy: 'Khun B', invoiceStatus: 'DEPOSIT_COMPLETE' });
+      expect(done.deliveredAt).toBeTruthy();
+      expect((await request(`/deliveries/${note.id}/status`, 'POST', { status: 'CANCELLED' })).status).toBe(409);
+      const productDetail = await json<{ activities: { action: string }[] }>(await request(`/products/${invoice.items[0].productId}`));
+      expect(productDetail.activities.map((a) => a.action)).toContain('delivered');
+      // Payment can still be recorded after delivery.
+      expect((await setStatus(invoice.id, 'PAYMENT_COMPLETE')).status).toBe(200);
+    });
+
+    it('deletes an invoice whose only delivery note was cancelled', async () => {
+      const invoice = await deliverable(['Delivery Cancelled Then Delete'], 'DEPOSIT_COMPLETE');
+      const note = await json<Note>(await request('/deliveries', 'POST', { ...details, invoiceId: invoice.id, invoiceItemIds: [invoice.items[0].id] }));
+      await request(`/deliveries/${note.id}/status`, 'POST', { status: 'CANCELLED' });
+      expect((await request(`/invoices/${invoice.id}`, 'DELETE')).status).toBe(200);
+      expect((await request(`/deliveries/${note.id}`)).status).toBe(404);
+    });
+  });
+
   it('does not invoice cancelled quotations', async () => {
     const buyer = await customer();
     const item = await product('Invoice Cancelled Quote');

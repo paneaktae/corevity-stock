@@ -406,21 +406,42 @@ const documentLanguages: { value: Language; label: string; suffix: string }[] = 
  * Preview, print/save as PDF, or download a quotation or invoice in Thai or
  * English, independent of the CRM's own language.
  */
+/** Another printable document (e.g. a delivery note) laid out by its own builder. */
+export type CustomPrintable = {
+  number: string;
+  customerName: string;
+  build: (
+    assets: Record<string, string>,
+    fonts: QuotationFonts,
+    language: Language,
+    t: (text: string) => string,
+  ) => string;
+};
+
 export default function QuotationPdf({
   quote,
+  custom,
   assets,
   options = quotationPrintOptions,
   downloadLabel = 'Download HTML quotation',
 }: {
-  quote: PrintableDocument;
   assets: Record<string, string>;
   options?: PrintOptions;
   downloadLabel?: string;
-}) {
+} & (
+  | { quote: PrintableDocument; custom?: undefined }
+  | { quote?: undefined; custom: CustomPrintable }
+)) {
   const [docLanguage, setDocLanguage] = useState<Language>(getLanguage());
   const translateDoc = (text: string) => translate(text, docLanguage);
   const suffix = documentLanguages.find((entry) => entry.value === docLanguage)!.suffix;
-  const baseName = `${quote.quotationNumber}-${(quote.customer.companyName || quote.customer.name || 'Customer').replace(/[^a-z0-9]+/gi, '-')}-${suffix}`;
+  const documentNumber = custom ? custom.number : quote.quotationNumber;
+  const customerName = custom ? custom.customerName : quote.customer.companyName || quote.customer.name;
+  const buildHtml = (fontSet: QuotationFonts, language: Language, tr: (text: string) => string) =>
+    custom
+      ? custom.build(assets, fontSet, language, tr)
+      : quotationPrintHtml(quote, assets, fontSet, language, tr, options);
+  const baseName = `${documentNumber}-${(customerName || 'Customer').replace(/[^a-z0-9]+/gi, '-')}-${suffix}`;
   const absoluteFonts = useMemo(
     () =>
       Object.fromEntries(
@@ -429,8 +450,8 @@ export default function QuotationPdf({
     [],
   );
   const previewHtml = useMemo(
-    () => quotationPrintHtml(quote, assets, absoluteFonts, docLanguage, (text) => translate(text, docLanguage), options),
-    [quote, assets, absoluteFonts, docLanguage, options],
+    () => buildHtml(absoluteFonts, docLanguage, (text) => translate(text, docLanguage)),
+    [quote, custom, assets, absoluteFonts, docLanguage, options],
   );
   function openPrintable() {
     const popup = window.open('', '_blank');
@@ -476,7 +497,7 @@ export default function QuotationPdf({
           }),
         ),
       ) as QuotationFonts;
-      const html = quotationPrintHtml(quote, assets, embedded, docLanguage, translateDoc, options);
+      const html = buildHtml(embedded, docLanguage, translateDoc);
       const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
       const link = document.createElement('a');
       link.href = url;
@@ -514,7 +535,7 @@ export default function QuotationPdf({
       </div>
       <iframe
         className="document-preview"
-        title={`${quote.quotationNumber} ${suffix}`}
+        title={`${documentNumber} ${suffix}`}
         srcDoc={previewHtml}
         sandbox="allow-same-origin"
       />
