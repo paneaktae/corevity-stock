@@ -30,7 +30,9 @@ describe('private catalog presentation', () => {
     expect(html).toContain('Photo coming soon');
     expect(html).toContain('Contact us for pricing');
     expect(html).not.toContain('<strong>0</strong>');
-    const free = privateCatalogProduct({ ...item, display_price: 0 }, { slug: 'private', language: 'en' });
-    expect(free).toContain('<strong>0</strong>');
+    // 0 is an unpriced product, not a free one.
+    const unpriced = privateCatalogProduct({ ...item, display_price: 0 }, { slug: 'private', language: 'en' });
+    expect(unpriced).toContain('Contact us for pricing');
+    expect(unpriced).not.toContain('<strong>0</strong>');
   });
 });

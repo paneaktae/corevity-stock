@@ -677,6 +677,13 @@ describe('D1-backed inventory and sales', () => {
     expect(await seen(await make({showPricePrivate: false}))).toEqual({privatePrice: false, webPrice: null, webFlag: false});
     expect(await seen(await make({showPriceWeb: true}))).toEqual({privatePrice: true, webPrice: 98765, webFlag: true});
     expect(await seen(await make({showPricePrivate: false, showPriceWeb: true}))).toEqual({privatePrice: false, webPrice: 98765, webFlag: true});
+    // A price of 0 means "not set": ask the customer to enquire instead of showing 0.
+    const unpriced = await make({showPriceWeb: true});
+    await database.prepare('UPDATE catalog_items SET display_price=0 WHERE catalog_id=?').bind(unpriced.id).run();
+    const unpricedPage = await (await fetchPublic(`/s/${unpriced.slug}`)).text();
+    expect(unpricedPage).toContain('<p class="editorial-price-request">');
+    expect(unpricedPage).not.toContain('<div class="editorial-price">');
+    expect((await seen(unpriced)).webPrice).toBeNull();
     const both = await make({showPriceWeb: true});
     const detail = await json<{catalog: {showPricePrivate: number; showPriceWeb: number}}>(await request(`/catalogs/${both.id}`));
     expect([detail.catalog.showPricePrivate, detail.catalog.showPriceWeb]).toEqual([1, 1]);

@@ -55,7 +55,7 @@ export function privateCatalogProduct(item: PrivateCatalogProduct, options: {
   const name = item.model_snapshot || item.product_name_snapshot;
   const heading = detail ? 'h1' : 'h2';
   const description = privateCatalogDescription(item, language);
-  const price = !showPrice ? '' : typeof item.display_price === 'number' && Number.isFinite(item.display_price)
+  const price = !showPrice ? '' : typeof item.display_price === 'number' && Number.isFinite(item.display_price) && item.display_price > 0
     ? `<div class="editorial-price"><span>THB</span> <strong>${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(item.display_price)}</strong> <small>${local(language, '/ unit', '/ เครื่อง')}</small></div>`
     : `<p class="editorial-price-request">${local(language, 'Contact us for pricing', 'ติดต่อสอบถามราคา')}</p>`;
   const photoContent = photo

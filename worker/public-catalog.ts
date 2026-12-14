@@ -344,7 +344,8 @@ async function webCatalogResponse(c: PublicContext, catalog: CatalogRow) {
       availability: item.status,
       description: item.description_snapshot,
       imageUrl: item.image_key_snapshot ? `/media/catalogs/${encodeURIComponent(catalog.slug)}/item/${encodeURIComponent(item.id)}?v=${encodeURIComponent(item.image_revision ?? item.id)}` : null,
-      price: catalog.show_price_web && typeof item.display_price === 'number' ? item.display_price : null,
+      // 0 means the price is not set yet, never that the item is free.
+      price: catalog.show_price_web && typeof item.display_price === 'number' && item.display_price > 0 ? item.display_price : null,
     })),
   };
 }
