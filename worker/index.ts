@@ -53,6 +53,7 @@ import {
   productInput,
   productUpdateInput,
   customerInput,
+  instagramLeadInput,
   leadInput,
   generateInput,
   type Lead,
@@ -910,6 +911,7 @@ app.get('/api/customers', async (c) => {
               like(s.customers.name, `%${q}%`),
               like(s.customers.companyName, `%${q}%`),
               like(s.customers.phone, `%${q}%`),
+              like(s.customers.instagram, `%${q.replace(/^@/, '')}%`),
             )
           : undefined,
       )
@@ -1049,6 +1051,76 @@ app.post('/api/leads', async (c) => {
     activity(c, 'lead', leadId, 'created', data.title),
   ]);
   return c.json({ ...(await getLead(c, leadId)), productIds }, 201);
+});
+/**
+ * One-step capture of an Instagram enquiry: reuses the customer with the same
+ * username (or creates one) and opens a lead. A customer who already has an open
+ * lead is returned as `existing` and nothing is written.
+ */
+app.post('/api/leads/instagram', async (c) => {
+  const data = instagramLeadInput.parse(await c.req.json());
+  await validateProducts(c, data.productIds);
+  const d = db(c);
+  const [known] = await d
+    .select()
+    .from(s.customers)
+    .where(eq(s.customers.instagram, data.instagram))
+    .orderBy(s.customers.createdAt)
+    .limit(1);
+  if (known) {
+    const [open] = await d
+      .select({ id: s.leads.id })
+      .from(s.leads)
+      .where(
+        and(
+          eq(s.leads.customerId, known.id),
+          inArray(s.leads.status, ['NEW', 'CONTACTED', 'INTERESTED', 'QUOTED']),
+        ),
+      )
+      .orderBy(desc(s.leads.updatedAt))
+      .limit(1);
+    if (open) return c.json({ leadId: open.id, existing: true });
+  }
+  const email = c.get('email');
+  const customerId = known?.id ?? id();
+  const leadId = id();
+  const timestamp = now();
+  const name = data.name || `@${data.instagram}`;
+  const title = `IG @${data.instagram}`;
+  const lead = d.insert(s.leads).values({
+    id: leadId,
+    customerId,
+    title,
+    status: 'NEW',
+    assignedTo: (await workspaceSalesEmails(c.env)).includes(email) ? email : '',
+    estimatedValue: 0,
+    lastContactAt: timestamp,
+    nextFollowUpAt: data.nextFollowUpAt,
+    notes: data.notes,
+    source: 'INSTAGRAM',
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  });
+  const rest = [
+    ...data.productIds.map((productId) =>
+      d.insert(s.leadProducts).values({ leadId, productId }),
+    ),
+    activity(c, 'lead', leadId, 'created', title),
+  ];
+  if (known) await d.batch([lead, ...rest]);
+  else
+    await d.batch([
+      d.insert(s.customers).values({
+        ...customerInput.parse({ name, instagram: data.instagram }),
+        id: customerId,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      }),
+      lead,
+      activity(c, 'customer', customerId, 'created', `${name} added`),
+      ...rest,
+    ]);
+  return c.json({ leadId, existing: false }, 201);
 });
 app.get('/api/leads/:id', async (c) => {
   const lead = await getLead(c, c.req.param('id'));

@@ -142,7 +142,7 @@ export function QuotationsPage() {
 }
 
 function CustomerCreateInline({ onCreated, onCancel }: { onCreated: (customer: CustomerChoice) => void; onCancel: () => void }) {
-  const [form, setForm] = useState<CustomerInput>({ name: '', companyName: '', contactName: '', phone: '', lineId: '', email: '', billingAddress: '', budget: 0, interestedIn: '', notes: '' });
+  const [form, setForm] = useState<CustomerInput>({ name: '', companyName: '', contactName: '', phone: '', lineId: '', instagram: '', email: '', billingAddress: '', budget: 0, interestedIn: '', notes: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   return <section className="quotation-inline-customer panel">

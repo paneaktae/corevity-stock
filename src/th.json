@@ -1402,5 +1402,15 @@
   "Remove this photo from the delivery note?": "ลบรูปนี้ออกจากใบส่งของหรือไม่?",
   "No delivery photos.": "ไม่มีรูปการส่งสินค้า",
   "No photos yet. Attach photos of the delivered products or the signed delivery note (JPG, PNG or WEBP).": "ยังไม่มีรูป แนบรูปสินค้าที่ส่งแล้วหรือใบส่งของที่เซ็นรับแล้วได้ (JPG, PNG หรือ WEBP)",
-  "You can attach up to 10 photos per delivery note. Photos left:": "แนบได้ไม่เกิน 10 รูปต่อใบส่งของ เหลืออีก"
+  "You can attach up to 10 photos per delivery note. Photos left:": "แนบได้ไม่เกิน 10 รูปต่อใบส่งของ เหลืออีก",
+  "Instagram username": "ชื่อ Instagram",
+  "Instagram username *": "ชื่อ Instagram *",
+  "Search name, company, phone, or Instagram…": "ค้นหาชื่อ บริษัท เบอร์โทร หรือ Instagram…",
+  "Lead from Instagram": "เพิ่มลีดจาก IG",
+  "Only the username is required.": "กรอกแค่ชื่อ IG ก็บันทึกได้",
+  "@username or profile link": "@ชื่อผู้ใช้ หรือลิงก์โปรไฟล์",
+  "Customer name (optional)": "ชื่อลูกค้า (ไม่บังคับ)",
+  "This customer already has an open lead. Nothing was saved.": "ลูกค้าคนนี้มีลีดที่ยังเปิดอยู่แล้ว ยังไม่ได้บันทึกซ้ำ",
+  "Open the lead": "เปิดลีดเดิม",
+  "Enter a valid Instagram username.": "กรอกชื่อ Instagram ให้ถูกต้อง"
 }

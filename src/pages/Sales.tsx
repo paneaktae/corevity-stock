@@ -49,7 +49,12 @@ export function SalesPage() {
       <Header
         title={t('Sales pipeline')}
         subtitle={t('Keep every conversation moving forward.')}
-        action={<AddLink to="/sales/new">{t('Add lead')}</AddLink>}
+        action={
+          <div className="header-actions">
+            <AddLink to="/sales/instagram">{t('Lead from Instagram')}</AddLink>
+            <AddLink to="/sales/new">{t('Add lead')}</AddLink>
+          </div>
+        }
       />
       <div className="view-switch">
         <button
@@ -683,11 +688,28 @@ export function LeadPage() {
             {d.customer.name}
             <ArrowUpRight size={15} />
           </Link>
-          <p>
-            {d.customer.phone ||
-              d.customer.email ||
-              t('No contact details recorded')}
-          </p>
+          {d.customer.instagram && (
+            <p>
+              <a
+                className="text-link"
+                href={`https://www.instagram.com/${d.customer.instagram}/`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Instagram @{d.customer.instagram}
+                <ArrowUpRight size={15} />
+              </a>
+            </p>
+          )}
+          {(d.customer.phone ||
+            d.customer.email ||
+            !d.customer.instagram) && (
+            <p>
+              {d.customer.phone ||
+                d.customer.email ||
+                t('No contact details recorded')}
+            </p>
+          )}
           <p className="muted">
             {t('Last contact:')}
             {date(l.lastContactAt)}

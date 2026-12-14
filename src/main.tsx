@@ -38,6 +38,7 @@ import { DashboardPage } from './pages/Dashboard';
 import { InventoryPage, ProductPage, ProductForm } from './pages/Inventory';
 import { CustomersPage, CustomerPage, CustomerForm } from './pages/Customers';
 import { SalesPage, LeadPage, LeadForm, FollowupsPage } from './pages/Sales';
+import { InstagramLeadForm } from './pages/InstagramLead';
 import { ChatPage } from './pages/Chat';
 import { CatalogChatsPage } from './pages/CatalogChats';
 import { InboxPage } from './pages/Inbox';
@@ -316,6 +317,7 @@ function AppLayout() {
               <Route path="/customers/:id/edit" element={<CustomerForm />} />
               <Route path="/sales" element={<SalesPage />} />
               <Route path="/sales/new" element={<LeadForm />} />
+              <Route path="/sales/instagram" element={<InstagramLeadForm />} />
               <Route path="/sales/:id" element={<LeadPage />} />
               <Route path="/sales/:id/edit" element={<LeadForm />} />
               <Route path="/quotations" element={<QuotationsPage />} />

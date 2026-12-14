@@ -16,8 +16,10 @@ export const leadStatuses = [
 ] as const;
 /** Where a lead first came from. '' means not recorded. */
 export const leadSources = [
+  'INSTAGRAM',
   'FACEBOOK',
   'MESSENGER',
+  'TIKTOK',
   'LINE',
   'WEBSITE',
   'EMAIL',
@@ -99,12 +101,33 @@ export const productUpdateInput = productInput.partial().extend({
   analysisSources: sourceList.optional(),
   ratingReasons: ratingReasons.optional(),
 });
+/** Accepts "@name", "name" or a profile URL and returns the bare lowercase handle. */
+export const normalizeInstagram = (value: string) =>
+  value
+    .trim()
+    .replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, '')
+    .replace(/^@/, '')
+    .replace(/[/?#].*$/, '')
+    .toLowerCase();
+const instagramHandle = z
+  .string()
+  .max(200)
+  .transform(normalizeInstagram)
+  .pipe(z.string().regex(/^[a-z0-9._]{0,30}$/, 'Enter a valid Instagram username.'));
+export const instagramLeadInput = z.object({
+  instagram: instagramHandle.pipe(z.string().min(1, 'Enter a valid Instagram username.')),
+  name: z.string().trim().max(200).default(''),
+  productIds: z.array(z.string()).max(100).default([]),
+  notes: text,
+  nextFollowUpAt: z.string().datetime().nullable().default(null),
+});
 export const customerInput = z.object({
   name: z.string().trim().min(1).max(200),
   companyName: text,
   contactName: text,
   phone: text,
   lineId: text,
+  instagram: instagramHandle.default(''),
   email: z.union([z.literal(''), z.string().email()]).default(''),
   billingAddress: text,
   budget: money,

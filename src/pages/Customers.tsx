@@ -43,7 +43,7 @@ export function CustomersPage() {
           <Search size={18} />
           <input
             aria-label={t('Search customers')}
-            placeholder={t('Search name, company, or phone…')}
+            placeholder={t('Search name, company, phone, or Instagram…')}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -68,7 +68,10 @@ export function CustomersPage() {
               </div>
               <h2>{c.name}</h2>
               <p>{c.companyName || t('Individual customer')}</p>
-              <small>{c.phone || c.email || t('No contact details yet')}</small>
+              <small>{c.phone ||
+                  (c.instagram && `@${c.instagram}`) ||
+                  c.email ||
+                  t('No contact details yet')}</small>
               <div className="card-footer">
                 <Users size={15} />
                 {c.interestedIn || t('Interests not set')}
@@ -93,6 +96,7 @@ const blank: CustomerFormValues = {
   contactName: '',
   phone: '',
   lineId: '',
+  instagram: '',
   email: '',
   billingAddress: '',
   budget: '',
@@ -165,6 +169,7 @@ export function CustomerForm() {
                 ['contactName', t('Contact person')],
                 ['phone', t('Phone')],
                 ['lineId', t('LINE ID')],
+                ['instagram', t('Instagram username')],
                 ['email', t('Email')],
                 ['budget', t('Budget (THB)')],
               ] as const
@@ -341,6 +346,7 @@ export function CustomerPage() {
               [t('Contact person'), c.contactName],
               [t('Phone'), c.phone],
               ['LINE', c.lineId],
+              ['Instagram', c.instagram && `@${c.instagram}`],
               [t('Email'), c.email],
               [t('Billing address'), c.billingAddress],
               [t('Budget'), money(c.budget)],

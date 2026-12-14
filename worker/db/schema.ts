@@ -56,6 +56,7 @@ export const customers = sqliteTable('customers', {
   contactName: text('contact_name').notNull(),
   phone: text('phone').notNull(),
   lineId: text('line_id').notNull(),
+  instagram: text('instagram').notNull().default(''),
   email: text('email').notNull(),
   billingAddress: text('billing_address').notNull(),
   budget: real('budget').notNull(),

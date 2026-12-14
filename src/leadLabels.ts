@@ -2,6 +2,8 @@ import type { LeadSource, LostReason } from '../shared/schemas';
 import { t } from './i18n';
 
 const sourceNames: Record<LeadSource, string> = {
+  INSTAGRAM: 'Instagram',
+  TIKTOK: 'TikTok',
   FACEBOOK: 'Facebook / Lead Ads',
   MESSENGER: 'Messenger',
   LINE: 'LINE',

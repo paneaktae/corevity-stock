@@ -3424,7 +3424,7 @@ describe('lead source and lost reason', () => {
   it('records where a lead came from and requires a reason when it is lost', async () => {
     const buyer = await customer();
     const base = { customerId: buyer.id, title: 'Source test', estimatedValue: 50000 };
-    expect((await request('/leads', 'POST', { ...base, source: 'TIKTOK' })).status).toBeGreaterThanOrEqual(400);
+    expect((await request('/leads', 'POST', { ...base, source: 'CARRIER_PIGEON' })).status).toBeGreaterThanOrEqual(400);
     const created = await request('/leads', 'POST', { ...base, source: 'LINE' });
     expect(created.status).toBe(201);
     const lead = await json<LeadRow>(created);
@@ -3457,6 +3457,36 @@ describe('lead source and lost reason', () => {
 
     const reopened = await json<LeadRow>(await request(`/leads/${lead.id}`, 'PATCH', { status: 'CONTACTED' }));
     expect(reopened).toMatchObject({ status: 'CONTACTED', lostReason: '', lostNote: '' });
+  });
+});
+
+describe('Instagram leads', () => {
+  type Captured = { leadId: string; existing: boolean };
+  it('creates the customer and lead from a username and does not duplicate an open lead', async () => {
+    const created = await request('/leads/instagram', 'POST', { instagram: 'https://www.instagram.com/Gym.Owner_1/?hl=th' });
+    expect(created.status).toBe(201);
+    const first = await json<Captured>(created);
+    const detail = await json<{ lead: { source: string; title: string; status: string }; customer: { id: string; name: string; instagram: string } }>(await request(`/leads/${first.leadId}`));
+    expect(detail.lead).toMatchObject({ source: 'INSTAGRAM', title: 'IG @gym.owner_1', status: 'NEW' });
+    expect(detail.customer).toMatchObject({ name: '@gym.owner_1', instagram: 'gym.owner_1' });
+
+    const again = await json<Captured>(await request('/leads/instagram', 'POST', { instagram: '@GYM.OWNER_1' }));
+    expect(again).toEqual({ leadId: first.leadId, existing: true });
+
+    // Once that lead is closed, a new enquiry reuses the same customer.
+    await request(`/leads/${first.leadId}`, 'PATCH', { status: 'LOST', lostReason: 'TIMING' });
+    const next = await json<Captured>(await request('/leads/instagram', 'POST', { instagram: 'gym.owner_1' }));
+    expect(next.existing).toBe(false);
+    const nextDetail = await json<{ customer: { id: string } }>(await request(`/leads/${next.leadId}`));
+    expect(nextDetail.customer.id).toBe(detail.customer.id);
+  });
+  it('rejects an invalid username and keeps the handle on customer edits', async () => {
+    expect((await request('/leads/instagram', 'POST', { instagram: '@' })).status).toBe(422);
+    expect((await request('/leads/instagram', 'POST', { instagram: 'two words' })).status).toBe(422);
+    const buyer = await customer();
+    await request(`/customers/${buyer.id}`, 'PATCH', { instagram: '@Buyer.Gym' });
+    const edited = await json<{ instagram: string }>(await request(`/customers/${buyer.id}`, 'PATCH', { notes: 'later' }));
+    expect(edited.instagram).toBe('buyer.gym');
   });
 });
 

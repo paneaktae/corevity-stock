@@ -287,7 +287,8 @@ beforeAll(async () => {
   await db.exec(migrationSql(migrationFiles.filter((f) => f >= '0030')));
   expect(
     await db.prepare("SELECT * FROM customers WHERE id='preserved'").first(),
-  ).toEqual(before);
+    // Later migrations add empty columns; every original value stays unchanged.
+  ).toEqual({ ...before, instagram: '' });
   const fresh = await demo.getD1Database('FRESH');
   await fresh.exec(migrationSql(migrationFiles));
   await (
