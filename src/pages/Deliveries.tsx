@@ -14,15 +14,19 @@ import {
 } from 'react-router-dom';
 import {
   ArrowLeft,
+  Camera,
   FileText,
   MapPin,
   Package,
   Pencil,
   Search,
+  Trash2,
   Truck,
 } from 'lucide-react';
 import {
   deliverableInvoiceStatuses,
+  deliveryPhotoLimit,
+  deliveryPhotoMaxBytes,
   deliveryStatuses,
   deliveryTransitions,
   editableDeliveryStatuses,
@@ -738,6 +742,138 @@ export function DeliveryEdit() {
   );
 }
 
+const maxPhotoDimension = 1920;
+/** Phone photos are large; scale them down before upload. */
+async function compressPhoto(file: File): Promise<File> {
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    // The server still validates the original file's bytes.
+    return file;
+  }
+  try {
+    const scale = Math.min(1, maxPhotoDimension / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return file;
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const compressed = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', 0.85),
+    );
+    if (!compressed || compressed.size >= file.size) return file;
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'delivery-photo';
+    return new File([compressed], `${baseName}.jpg`, { type: 'image/jpeg' });
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** Photos taken as proof that the products were delivered. */
+function DeliveryPhotos({ note, onChange }: { note: DeliveryNote; onChange: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const cancelled = note.status === 'CANCELLED';
+  const remaining = deliveryPhotoLimit - note.photos.length;
+  async function upload(chosen: File[]) {
+    if (!chosen.length) return;
+    setError('');
+    if (chosen.length > remaining) {
+      setError(`${t('You can attach up to 10 photos per delivery note. Photos left:')} ${remaining}`);
+      return;
+    }
+    setBusy(true);
+    try {
+      for (const original of chosen) {
+        const file = await compressPhoto(original);
+        if (file.size > deliveryPhotoMaxBytes)
+          throw new Error(`${original.name}: ${t('Each file must be 10 MB or smaller.')}`);
+        const form = new FormData();
+        form.append('file', file);
+        await api(`/deliveries/${note.id}/photos`, { method: 'POST', body: form });
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+      onChange();
+    }
+  }
+  async function remove(photoId: string, name: string) {
+    if (!window.confirm(`${name}\n\n${t('Remove this photo from the delivery note?')}`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/deliveries/${note.id}/photos/${photoId}`, { method: 'DELETE' });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+      onChange();
+    }
+  }
+  const disabled = busy || remaining <= 0;
+  return (
+    <section className="invoice-slips">
+      <div className="section-heading">
+        <h3>
+          <Camera size={16} />
+          {t('Proof of delivery')} <small>{note.photos.length}/{deliveryPhotoLimit}</small>
+        </h3>
+        {!cancelled && (
+          <label className={`button${disabled ? ' disabled' : ''}`}>
+            <Camera size={16} />
+            {busy ? t('Uploading…') : t('Attach photos')}
+            <input
+              type="file"
+              hidden
+              multiple
+              accept="image/jpeg,image/png,image/webp"
+              disabled={disabled}
+              onChange={(e) => {
+                // Copy first: clearing the input empties its live FileList.
+                const chosen = [...(e.target.files ?? [])];
+                e.target.value = '';
+                void upload(chosen);
+              }}
+            />
+          </label>
+        )}
+      </div>
+      <ErrorBox message={error} />
+      {note.photos.length ? (
+        <div className="invoice-slip-grid">
+          {note.photos.map((photo) => {
+            const url = `/api/deliveries/${note.id}/photos/${photo.id}`;
+            return (
+              <div className="invoice-slip" key={photo.id}>
+                <a href={url} target="_blank" rel="noreferrer" className="invoice-slip-preview" title={photo.fileName}>
+                  <img src={url} alt={photo.fileName} loading="lazy" />
+                </a>
+                <div className="invoice-slip-meta">
+                  <strong title={photo.fileName}>{photo.fileName}</strong>
+                  <small>{date(photo.createdAt)}</small>
+                </div>
+                <button type="button" className="icon-button danger" aria-label={t('Remove photo')} disabled={busy} onClick={() => void remove(photo.id, photo.fileName)}>
+                  <Trash2 size={15} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="muted">
+          {t(cancelled ? 'No delivery photos.' : 'No photos yet. Attach photos of the delivered products or the signed delivery note (JPG, PNG or WEBP).')}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function DeliveryPage() {
   const { id } = useParams();
   const {
@@ -1003,6 +1139,7 @@ export function DeliveryPage() {
               </div>
             ))}
           </div>
+          <DeliveryPhotos note={note} onChange={reload} />
           <div className="quotation-status-actions">
             <h3>{t('Change status')}</h3>
             {next.length ? (

@@ -5,6 +5,8 @@ import {
   deliverableInvoiceStatuses,
   deliveryCreateInput,
   deliveryDetailsInput,
+  deliveryPhotoLimit,
+  deliveryPhotoMaxBytes,
   deliveryStatuses,
   deliveryStatusInput,
   deliveryTransitions,
@@ -13,11 +15,13 @@ import {
   type DeliveryInvoiceSource,
   type DeliveryListItem,
   type DeliveryNote,
+  type DeliveryPhoto,
   type DeliveryStatus,
 } from '../shared/delivery-notes';
 import { invoiceBalanceMinor, type InvoiceStatus } from '../shared/invoices';
 import type { QuotationCustomerSnapshot } from '../shared/quotations';
 import { fromMinor, toMinor } from '../shared/quotation-money';
+import { attachmentMime } from './finance';
 import { companyInput, companyRow, parse, todayBangkok } from './quotations';
 
 function fail(status: 404 | 409 | 422, message: string): never {
@@ -144,13 +148,19 @@ async function getNote(
     .bind(noteId)
     .first<NoteRow>();
   if (!row) fail(404, 'Delivery note not found.');
-  const [items, history, profile] = await Promise.all([
+  const [items, photos, history, profile] = await Promise.all([
     database
       .prepare(
         'SELECT di.*,p.location FROM delivery_note_items di LEFT JOIN products p ON p.id=di.product_id WHERE di.delivery_note_id=? ORDER BY di.sort_order,di.rowid',
       )
       .bind(noteId)
       .all<NoteItemRow>(),
+    database
+      .prepare(
+        'SELECT id,file_name AS fileName,mime_type AS mimeType,file_size AS fileSize,created_by AS createdBy,created_at AS createdAt FROM delivery_note_photos WHERE delivery_note_id=? ORDER BY created_at,rowid',
+      )
+      .bind(noteId)
+      .all<DeliveryPhoto>(),
     database
       .prepare(
         "SELECT id,description,user_email AS userEmail,created_at AS createdAt FROM activities WHERE entity_type='delivery_note' AND entity_id=? ORDER BY created_at,rowid",
@@ -177,6 +187,7 @@ async function getNote(
         quantity: item.quantity,
         location: item.location ?? '',
       })),
+      photos: photos.results,
       receivedBy: row.received_by,
       completionNotes: row.completion_notes,
       cancelledAt: row.cancelled_at,
@@ -585,6 +596,107 @@ deliveryRoutes.post('/:id/status', async (c) => {
     fail(409, 'The delivery note changed. Refresh and try again.');
   return c.json((await getNote(database, row.id)).note);
 });
+
+/**
+ * Proof-of-delivery photos (JPEG/PNG/WEBP). They can be added before or after
+ * the note is marked delivered, but not to a cancelled one.
+ */
+deliveryRoutes.post('/:id/photos', async (c) => {
+  const database = c.env.DB;
+  const { row } = await getNote(database, c.req.param('id'));
+  const cancelled = 'Photos cannot be added to a cancelled delivery note.';
+  const full = `A delivery note can have at most ${deliveryPhotoLimit} photos. Remove one first.`;
+  if (row.status === 'CANCELLED') fail(409, cancelled);
+  const value = (await c.req.formData()).get('file');
+  if (!value || typeof value === 'string') fail(422, 'Choose a photo to attach.');
+  const file = value as File;
+  if (!file.size || file.size > deliveryPhotoMaxBytes)
+    fail(422, 'Each file must be 10 MB or smaller.');
+  const bytes = await file.arrayBuffer();
+  const mime = attachmentMime(new Uint8Array(bytes));
+  if (!mime || !mime.startsWith('image/'))
+    fail(422, 'Only JPEG, PNG and WEBP photos can be attached.');
+  const photoId = id();
+  const key = `deliveries/${row.id}/photos/${photoId}`;
+  // Drop control characters from the browser-supplied name.
+  const fileName =
+    [...file.name].filter((char) => char.charCodeAt(0) >= 32).join('').slice(0, 250) || 'photo';
+  const email = c.get('email');
+  const now = timestamp();
+  await c.env.PRODUCT_IMAGES.put(key, bytes, { httpMetadata: { contentType: mime } });
+  let results: D1Result[];
+  try {
+    results = await database.batch([
+      database
+        .prepare(
+          "INSERT INTO delivery_note_photos(id,delivery_note_id,r2_key,file_name,mime_type,file_size,created_by,created_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM delivery_notes WHERE id=? AND status<>'CANCELLED')",
+        )
+        .bind(photoId, row.id, key, fileName, mime, file.size, email, now, row.id),
+      database
+        .prepare(
+          "INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) SELECT ?,'delivery_note',?,'photo_added',?,?,? WHERE EXISTS(SELECT 1 FROM delivery_note_photos WHERE id=?)",
+        )
+        .bind(id(), row.id, `Delivery photo attached: ${fileName}`, email, now, photoId),
+    ]);
+  } catch (error) {
+    await c.env.PRODUCT_IMAGES.delete(key);
+    if (/photo limit/i.test(constraintMessage(error))) fail(409, full);
+    throw error;
+  }
+  if (!results[0]?.meta.changes) {
+    await c.env.PRODUCT_IMAGES.delete(key);
+    fail(409, cancelled);
+  }
+  const photo: DeliveryPhoto = { id: photoId, fileName, mimeType: mime, fileSize: file.size, createdBy: email, createdAt: now };
+  return c.json(photo, 201);
+});
+
+async function getPhoto(database: D1Database, noteId: string, photoId: string) {
+  const photo = await database
+    .prepare('SELECT id,r2_key,file_name,mime_type FROM delivery_note_photos WHERE id=? AND delivery_note_id=?')
+    .bind(photoId, noteId)
+    .first<{ id: string; r2_key: string; file_name: string; mime_type: string }>();
+  if (!photo) fail(404, 'Photo not found.');
+  return photo;
+}
+
+deliveryRoutes.get('/:id/photos/:photoId', async (c) => {
+  const photo = await getPhoto(c.env.DB, c.req.param('id'), c.req.param('photoId'));
+  const object = await c.env.PRODUCT_IMAGES.get(photo.r2_key);
+  if (!object) fail(404, 'Photo file is missing.');
+  return new Response(object.body, {
+    headers: {
+      'Content-Type': photo.mime_type,
+      'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(photo.file_name)}`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+});
+
+deliveryRoutes.delete('/:id/photos/:photoId', async (c) => {
+  const database = c.env.DB;
+  const noteId = c.req.param('id');
+  const photo = await getPhoto(database, noteId, c.req.param('photoId'));
+  await database.batch([
+    database.prepare('DELETE FROM delivery_note_photos WHERE id=?').bind(photo.id),
+    activity(database, 'delivery_note', noteId, 'photo_removed', `Delivery photo removed: ${photo.file_name}`, c.get('email'), timestamp()),
+  ]);
+  await c.env.PRODUCT_IMAGES.delete(photo.r2_key);
+  return c.json({ ok: true });
+});
+
+/** R2 keys of the photos that go with an invoice's cancelled delivery notes when it is deleted. */
+export async function cancelledDeliveryPhotoKeys(database: D1Database, invoiceId: string) {
+  return (
+    await database
+      .prepare(
+        "SELECT p.r2_key FROM delivery_note_photos p JOIN delivery_notes d ON d.id=p.delivery_note_id WHERE d.invoice_id=? AND d.status='CANCELLED'",
+      )
+      .bind(invoiceId)
+      .all<{ r2_key: string }>()
+  ).results.map((row) => row.r2_key);
+}
 
 /** Delivery notes that are not cancelled block cancelling or deleting their invoice. */
 export async function activeDeliveryNumbers(

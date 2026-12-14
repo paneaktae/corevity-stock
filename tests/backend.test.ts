@@ -2807,6 +2807,38 @@ describe('invoice workflow', () => {
       expect((await setStatus(invoice.id, 'PAYMENT_COMPLETE')).status).toBe(200);
     });
 
+    it('keeps proof-of-delivery photos on a delivery note and removes their files with it', async () => {
+      const invoice = await deliverable(['Delivery Photos'], 'DEPOSIT_COMPLETE');
+      const note = await json<Note>(await request('/deliveries', 'POST', { ...details, invoiceId: invoice.id, invoiceItemIds: [invoice.items[0].id] }));
+      const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1]);
+      const upload = (bytes: Uint8Array<ArrayBuffer>, name: string, type: string) => {
+        const form = new FormData();
+        form.append('file', new Blob([bytes], { type }), name);
+        return mf.dispatchFetch(`http://localhost/api/deliveries/${note.id}/photos`, { method: 'POST', body: form });
+      };
+      // The bytes decide, not the declared type; PDFs are not photos.
+      expect((await upload(new TextEncoder().encode('%PDF-1.7 test'), 'a.jpg', 'image/jpeg')).status).toBe(422);
+      const photos: { id: string }[] = [];
+      for (let index = 0; index < 10; index++) {
+        const response = await upload(jpeg, `proof-${index}.jpg`, 'image/jpeg');
+        expect(response.status).toBe(201);
+        photos.push((await response.json()) as { id: string });
+      }
+      expect((await upload(jpeg, 'eleventh.jpg', 'image/jpeg')).status).toBe(409);
+      const view = await mf.dispatchFetch(`http://localhost/api/deliveries/${note.id}/photos/${photos[0].id}`);
+      expect(view.headers.get('content-type')).toBe('image/jpeg');
+      expect(new Uint8Array(await view.arrayBuffer())).toEqual(jpeg);
+      const bucket = await mf.getR2Bucket('PRODUCT_IMAGES');
+      const key = (photoId: string) => `deliveries/${note.id}/photos/${photoId}`;
+      expect((await request(`/deliveries/${note.id}/photos/${photos[0].id}`, 'DELETE')).status).toBe(200);
+      expect(await bucket.head(key(photos[0].id))).toBeNull();
+      expect((await json<{ photos: unknown[] }>(await request(`/deliveries/${note.id}`))).photos).toHaveLength(9);
+      await request(`/deliveries/${note.id}/status`, 'POST', { status: 'CANCELLED' });
+      expect((await upload(jpeg, 'late.jpg', 'image/jpeg')).status).toBe(409);
+      expect((await request(`/invoices/${invoice.id}`, 'DELETE')).status).toBe(200);
+      expect(await bucket.head(key(photos[1].id))).toBeNull();
+    });
+
     it('deletes an invoice whose only delivery note was cancelled', async () => {
       const invoice = await deliverable(['Delivery Cancelled Then Delete'], 'DEPOSIT_COMPLETE');
       const note = await json<Note>(await request('/deliveries', 'POST', { ...details, invoiceId: invoice.id, invoiceItemIds: [invoice.items[0].id] }));

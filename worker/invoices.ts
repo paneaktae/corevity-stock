@@ -36,7 +36,7 @@ import {
   type CompanyRow,
 } from './quotations';
 import { attachmentMime } from './finance';
-import { activeDeliveryNumbers } from './delivery-notes';
+import { activeDeliveryNumbers, cancelledDeliveryPhotoKeys } from './delivery-notes';
 
 function fail(status: 404 | 409 | 422, message: string): never {
   throw new HTTPException(status, { message });
@@ -894,6 +894,7 @@ invoiceRoutes.delete('/:id', async (c) => {
       .bind(invoiceId)
       .all<{ r2_key: string }>()
   ).results.map((attachment) => attachment.r2_key);
+  const photoKeys = await cancelledDeliveryPhotoKeys(database, invoiceId);
   const email = authEmail(c);
   const now = timestamp();
   // Everything before the delete only runs while the invoice is still in the status read above.
@@ -928,7 +929,7 @@ invoiceRoutes.delete('/:id', async (c) => {
   if (!deleted?.meta.changes)
     fail(409, 'The invoice status changed. Refresh and try again.');
   await Promise.all(
-    [...items.map((item) => item.image_key_snapshot), ...attachmentKeys]
+    [...items.map((item) => item.image_key_snapshot), ...attachmentKeys, ...photoKeys]
       .filter(Boolean)
       .map((key) => c.env.PRODUCT_IMAGES.delete(key)),
   );

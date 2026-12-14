@@ -99,6 +99,17 @@ export type DeliveryItem = {
   /** Internal storage location of the product, for picking. Never printed. */
   location: string;
 };
+export const deliveryPhotoLimit = 10;
+export const deliveryPhotoMaxBytes = 10 * 1024 * 1024;
+export type DeliveryPhoto = {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  createdBy: string;
+  createdAt: string;
+};
+
 export type DeliveryNote = DeliveryDetailsInput & {
   id: string;
   deliveryNumber: string;
@@ -112,6 +123,8 @@ export type DeliveryNote = DeliveryDetailsInput & {
   /** Current company settings, as on invoices. */
   company: QuotationCompanySnapshot;
   items: DeliveryItem[];
+  /** Proof-of-delivery photos (max {@link deliveryPhotoLimit}). */
+  photos: DeliveryPhoto[];
   receivedBy: string;
   completionNotes: string;
   deliveredAt: string | null;
