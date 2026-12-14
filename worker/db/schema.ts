@@ -154,6 +154,8 @@ export const quotationSettings = sqliteTable('quotation_settings', {
   taxId: text('tax_id').notNull(),
   lineUrl: text('line_url').notNull().default(''),
   facebookUrl: text('facebook_url').notNull().default(''),
+  whatsappNumber: text('whatsapp_number').notNull().default(''),
+  instagramUrl: text('instagram_url').notNull().default(''),
   logoKey: text('logo_key').notNull(),
   bankDetails: text('bank_details').notNull(),
   paymentTerms: text('payment_terms').notNull(),

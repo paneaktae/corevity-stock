@@ -67,6 +67,19 @@ export const quotationSettingsInput = z
     taxId: z.string().trim().max(100),
     lineUrl: z.union([z.literal(''), z.string().url()]).default(''),
     facebookUrl: z.union([z.literal(''), z.string().url()]).default(''),
+    /** International format without "+", e.g. 66812345678; spaces, dashes and "+" are removed. */
+    whatsappNumber: z
+      .string()
+      .max(40)
+      .transform((value) => value.replace(/[\s()+-]/g, ''))
+      .pipe(z.string().regex(/^([1-9]\d{7,14})?$/, 'Enter the WhatsApp number with its country code, e.g. 66812345678.'))
+      .default(''),
+    instagramUrl: z
+      .union([
+        z.literal(''),
+        z.string().regex(/^https:\/\/(www\.)?instagram\.com\/[A-Za-z0-9._]{1,30}\/?$/, 'Enter an Instagram profile URL.'),
+      ])
+      .default(''),
     bankDetails: z.string().trim().max(2000),
     paymentTerms: z.string().trim().max(2000),
     deliveryTerms: z.string().trim().max(2000),

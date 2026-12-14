@@ -16,7 +16,9 @@ body.private-catalog.ebook-active{background:#e9ecf0}.ebook-active .editorial-in
 .ebook-active .editorial-photo{min-height:240px}.ebook-active .editorial-copy h2{font-size:clamp(26px,3vw,36px)}
 .ebook-active .editorial-contact{padding-top:8px}.ebook-active .footer{background:transparent}
 .ebook-stage,.ebook-page-frame,.ebook-paper{display:contents}.ebook-paper-header,.ebook-paper-title,.ebook-paper-footer,.ebook-zoom,.ebook-details-link{display:none}
-body.ebook-active .editorial-masthead,body.ebook-active .editorial-intro,body.ebook-active .editorial-contact,body.ebook-active>.footer{display:none}
+body.ebook-active .editorial-masthead,body.ebook-active .editorial-intro,body.ebook-active>.footer{display:none}
+body.ebook-active .editorial-contact>p,body.ebook-active .editorial-contact>small{display:none}
+body.ebook-active .editorial-contact{max-width:1100px;margin:0 auto}
 body.ebook-active>main.shell{max-width:none;padding:0 20px}
 .ebook-active .ebook-toolbar{max-width:1100px;margin:14px auto 10px;position:relative;top:auto}
 .ebook-active .ebook-stage{display:block;overflow:auto;overscroll-behavior:contain;padding:12px;touch-action:pan-x pan-y;}

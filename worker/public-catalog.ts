@@ -17,6 +17,8 @@ type Company = {
   email: string;
   line_url: string;
   facebook_url: string;
+  whatsapp_number: string;
+  instagram_url: string;
   logo_key: string;
 };
 type ProductRow = {
@@ -194,7 +196,7 @@ function productCardMarkup(args: {
 async function company(database: D1Database) {
   return database
     .prepare(
-      "SELECT company_name_th,company_name_en,phone,email,line_url,facebook_url,logo_key FROM quotation_settings WHERE id='default'",
+      "SELECT company_name_th,company_name_en,phone,email,line_url,facebook_url,whatsapp_number,instagram_url,logo_key FROM quotation_settings WHERE id='default'",
     )
     .first<Company>();
 }
@@ -381,6 +383,12 @@ function contactLinks(
   const trackedLinks = [
     companyInfo?.line_url
       ? `<a href="${contactHref('line')}">${htmlEscape(text(language, 'Contact via LINE', 'ติดต่อทาง LINE'))}</a>`
+      : '',
+    companyInfo?.whatsapp_number
+      ? `<a href="${contactHref('whatsapp')}" class="secondary">${htmlEscape(text(language, 'Chat on WhatsApp', 'แชททาง WhatsApp'))}</a>`
+      : '',
+    companyInfo?.instagram_url
+      ? `<a href="${contactHref('instagram')}" class="secondary">${htmlEscape(text(language, 'Message on Instagram', 'ส่งข้อความทาง Instagram'))}</a>`
       : '',
     companyInfo?.facebook_url
       ? `<a href="${contactHref('facebook')}" class="secondary">${htmlEscape(text(language, 'Message on Facebook', 'ส่งข้อความทาง Facebook'))}</a>`
@@ -689,7 +697,7 @@ app.get('/contact/:kind/:slug/:channel', async (c) => {
   const channel = c.req.param('channel');
   if (
     !['product', 'catalog'].includes(kind) ||
-    !['line', 'facebook', 'phone', 'email'].includes(channel)
+    !['line', 'whatsapp', 'instagram', 'facebook', 'phone', 'email'].includes(channel)
   )
     return c.text('Not found', 404);
   let product: ProductRow | null = null;
@@ -732,6 +740,17 @@ app.get('/contact/:kind/:slug/:channel', async (c) => {
       destination.searchParams.set('text', contactMessage);
       target = destination.toString();
     }
+  } else if (channel === 'whatsapp' && companyInfo?.whatsapp_number) {
+    const destination = new URL(
+      `https://wa.me/${companyInfo.whatsapp_number.replace(/\D/g, '')}`,
+    );
+    destination.searchParams.set('text', contactMessage);
+    target = destination.toString();
+  } else if (channel === 'instagram' && companyInfo?.instagram_url) {
+    target = safeExternalUrl(companyInfo.instagram_url, ['https:']);
+    // ig.me opens a direct message to the profile rather than the profile page.
+    const handle = target.match(/instagram\.com\/([A-Za-z0-9._]+)\/?$/)?.[1];
+    if (handle) target = `https://ig.me/m/${handle}`;
   } else if (channel === 'facebook' && companyInfo?.facebook_url)
     target = safeExternalUrl(companyInfo.facebook_url, ['https:']);
   else if (channel === 'phone' && companyInfo?.phone)

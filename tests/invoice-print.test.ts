@@ -10,7 +10,7 @@ const doc = {
   customer: { name: 'Customer', companyName: '', contactName: '', phone: '', email: '', billingAddress: '' },
   company: {
     companyNameTh: 'คอร์วิตี้', companyNameEn: 'Corevity Used Gym Equipment', address: '', phone: '', email: '',
-    taxId: '', lineUrl: '', facebookUrl: '', bankDetails: '', paymentTerms: '', deliveryTerms: '', warrantyTerms: '',
+    taxId: '', lineUrl: '', facebookUrl: '', whatsappNumber: '', instagramUrl: '', bankDetails: '', paymentTerms: '', deliveryTerms: '', warrantyTerms: '',
     paymentTermsEn: '', deliveryTermsEn: '', warrantyTermsEn: '', bankDetailsEn: '', bankAccountNumber: '',
     defaultVatRate: 7, logoAvailable: false,
   },

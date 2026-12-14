@@ -14,6 +14,8 @@ type CompanyProfile = {
   taxId: string;
   lineUrl: string;
   facebookUrl: string;
+  whatsappNumber: string;
+  instagramUrl: string;
   bankDetails: string;
   paymentTerms: string;
   deliveryTerms: string;
@@ -28,7 +30,7 @@ type CompanyProfile = {
 };
 const empty: CompanyProfile = {
   companyNameTh: '', companyNameEn: '', address: '', phone: '', email: '',
-  taxId: '', lineUrl: '', facebookUrl: '', bankDetails: '', paymentTerms: '', deliveryTerms: '',
+  taxId: '', lineUrl: '', facebookUrl: '', whatsappNumber: '', instagramUrl: '', bankDetails: '', paymentTerms: '', deliveryTerms: '',
   warrantyTerms: '', paymentTermsEn: '', deliveryTermsEn: '', warrantyTermsEn: '', bankDetailsEn: '', bankAccountNumber: '',
   defaultVatRate: 7, hasLogo: false,
 };
@@ -190,6 +192,12 @@ export function QuotationSettingsPanel() {
           </Field>
           <Field label={t('Facebook Messenger URL')}>
             <input type="url" placeholder="https://m.me/…" value={form.facebookUrl} onChange={(e) => update('facebookUrl', e.target.value)} />
+          </Field>
+          <Field label={t('WhatsApp number')}>
+            <input type="tel" placeholder="66812345678" value={form.whatsappNumber} onChange={(e) => update('whatsappNumber', e.target.value)} />
+          </Field>
+          <Field label={t('Instagram profile URL')}>
+            <input type="url" placeholder="https://www.instagram.com/…" value={form.instagramUrl} onChange={(e) => update('instagramUrl', e.target.value)} />
           </Field>
           <Field label={t('Default VAT rate (%)')}>
             <input type="number" min="0" max="100" step="0.01" inputMode="decimal" value={form.defaultVatRate} onChange={(e) => update('defaultVatRate', Number(e.target.value))} />

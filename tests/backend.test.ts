@@ -1046,6 +1046,21 @@ describe('D1-backed inventory and sales', () => {
     expect((await fetchPublic(`/s/${catalog.slug}`)).status).toBe(200);
     expect(await (await fetchPublic(`/s/${catalog.slug}`)).text()).toContain(`/media/catalogs/${catalog.slug}/item/${catalogItem!.id}`);
     expect((await fetchPublic(`/media/catalogs/${catalog.slug}/item/${catalogItem!.id}`)).status).toBe(200);
+
+    // WhatsApp and Instagram buttons follow the numbers saved in Settings.
+    await database.prepare("UPDATE quotation_settings SET whatsapp_number='66812345678', instagram_url='https://www.instagram.com/corevity.test/' WHERE id='default'").run();
+    const contactPage = await (await fetchPublic(`/s/${catalog.slug}`)).text();
+    expect(contactPage).toContain(`/contact/catalog/${catalog.slug}/whatsapp`);
+    expect(contactPage).toContain(`/contact/catalog/${catalog.slug}/instagram`);
+    const whatsapp = await fetchPublic(`/contact/catalog/${catalog.slug}/whatsapp?product=${catalogItem!.product_slug}`);
+    expect(whatsapp.status).toBe(302);
+    const whatsappTarget = new URL(whatsapp.headers.get('Location')!);
+    expect(whatsappTarget.origin + whatsappTarget.pathname).toBe('https://wa.me/66812345678');
+    expect(whatsappTarget.searchParams.get('text')).toContain(catalogItem!.product_slug);
+    expect((await fetchPublic(`/contact/catalog/${catalog.slug}/instagram`)).headers.get('Location')).toBe('https://ig.me/m/corevity.test');
+    await database.prepare("UPDATE quotation_settings SET whatsapp_number='', instagram_url='' WHERE id='default'").run();
+    expect(await (await fetchPublic(`/s/${catalog.slug}`)).text()).not.toContain(`/contact/catalog/${catalog.slug}/whatsapp`);
+
     await database.prepare('UPDATE catalogs SET publish_to_web=1 WHERE id=?').bind(catalog.id).run();
     const photoRecord = await database.prepare('SELECT id FROM product_images WHERE product_id=?').bind(item.id).first<{id: string}>();
     const storefrontImages = await (await fetchPublic(`/api/public/storefront/catalogs/${catalog.slug}`)).json() as {products: {imageUrl: string}[]};

@@ -35,6 +35,8 @@ export type CompanyRow = {
   tax_id: string;
   line_url: string;
   facebook_url: string;
+  whatsapp_number: string;
+  instagram_url: string;
   logo_key: string;
   bank_details: string;
   payment_terms: string;
@@ -142,6 +144,8 @@ const defaultCompany = (): QuotationSettingsInput => ({
   taxId: '',
   lineUrl: '',
   facebookUrl: '',
+  whatsappNumber: '',
+  instagramUrl: '',
   bankDetails: '',
   paymentTerms: '',
   deliveryTerms: '',
@@ -169,6 +173,8 @@ export function companyInput(row: CompanyRow | null): QuotationSettingsInput {
         taxId: row.tax_id,
         lineUrl: row.line_url,
         facebookUrl: row.facebook_url,
+        whatsappNumber: row.whatsapp_number ?? '',
+        instagramUrl: row.instagram_url ?? '',
         bankDetails: row.bank_details,
         paymentTerms: row.payment_terms,
         deliveryTerms: row.delivery_terms,
@@ -586,7 +592,7 @@ quotationSettingsRoutes.patch('/', async (c) => {
   const values = quotationSettingsInput.parse(await c.req.json());
   const dbNow = timestamp();
   await c.env.DB.prepare(
-    'UPDATE quotation_settings SET company_name_th=?,company_name_en=?,address=?,phone=?,email=?,tax_id=?,line_url=?,facebook_url=?,bank_details=?,payment_terms=?,delivery_terms=?,warranty_terms=?,payment_terms_en=?,delivery_terms_en=?,warranty_terms_en=?,bank_details_en=?,bank_account_number=?,default_vat_rate_bps=?,updated_at=? WHERE id=\'default\'',
+    'UPDATE quotation_settings SET company_name_th=?,company_name_en=?,address=?,phone=?,email=?,tax_id=?,line_url=?,facebook_url=?,whatsapp_number=?,instagram_url=?,bank_details=?,payment_terms=?,delivery_terms=?,warranty_terms=?,payment_terms_en=?,delivery_terms_en=?,warranty_terms_en=?,bank_details_en=?,bank_account_number=?,default_vat_rate_bps=?,updated_at=? WHERE id=\'default\'',
   )
     .bind(
       values.companyNameTh,
@@ -597,6 +603,8 @@ quotationSettingsRoutes.patch('/', async (c) => {
       values.taxId,
       values.lineUrl,
       values.facebookUrl,
+      values.whatsappNumber,
+      values.instagramUrl,
       values.bankDetails,
       values.paymentTerms,
       values.deliveryTerms,

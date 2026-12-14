@@ -1412,5 +1412,7 @@
   "Customer name (optional)": "ชื่อลูกค้า (ไม่บังคับ)",
   "This customer already has an open lead. Nothing was saved.": "ลูกค้าคนนี้มีลีดที่ยังเปิดอยู่แล้ว ยังไม่ได้บันทึกซ้ำ",
   "Open the lead": "เปิดลีดเดิม",
-  "Enter a valid Instagram username.": "กรอกชื่อ Instagram ให้ถูกต้อง"
+  "Enter a valid Instagram username.": "กรอกชื่อ Instagram ให้ถูกต้อง",
+  "WhatsApp number": "เบอร์ WhatsApp",
+  "Instagram profile URL": "ลิงก์โปรไฟล์ Instagram"
 }
