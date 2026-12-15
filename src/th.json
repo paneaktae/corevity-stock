@@ -1115,6 +1115,8 @@
   "Due date": "วันครบกำหนดชำระ",
   "Quotation reference": "อ้างอิงใบเสนอราคา",
   "Deposit": "เงินมัดจำ",
+  "Withholding tax": "ภาษีหัก ณ ที่จ่าย",
+  "Net amount payable": "ยอดชำระสุทธิ",
   "Balance due": "ยอดคงเหลือที่ต้องชำระ",
   "ISSUED": "ออกแล้ว",
   "DEPOSIT_COMPLETE": "มัดจำครบ",

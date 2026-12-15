@@ -5,6 +5,7 @@ import {
   type Quotation,
   type QuotationItem,
 } from '../shared/quotations';
+import { fromMinor, toMinor } from '../shared/quotation-money';
 
 export type QuotationFonts = {
   latinRegular: string;
@@ -105,6 +106,8 @@ export type PrintOptions = {
   /** Print the bank account name and number (always on invoices, optional on quotations). */
   showBankAccount?: boolean;
 };
+/** Withholding tax rate printed at the end of quotations and invoices. */
+export const WITHHOLDING_TAX_RATE = 3;
 export const quotationPrintOptions: PrintOptions = {
   title: 'Quotation',
   englishTitle: 'QUOTATION',
@@ -147,6 +150,14 @@ export function quotationPrintHtml(
       ['Before tax', quote.beforeTax],
       [`${t('VAT')} (${quote.vatRate}%)`, quote.vatAmount],
     );
+  // Withholding tax is 3% of the amount before VAT; display only, not stored.
+  const withholdingMinor = Math.round(
+    ((toMinor(quote.grandTotal) - (quote.vatEnabled ? toMinor(quote.vatAmount) : 0)) * WITHHOLDING_TAX_RATE) / 100,
+  );
+  const withholdingRows: [string, number][] = [
+    [`${t('Withholding tax')} (${WITHHOLDING_TAX_RATE}%)`, -fromMinor(withholdingMinor)],
+    ['Net amount payable', fromMinor(toMinor(quote.grandTotal) - withholdingMinor)],
+  ];
   const terms = [
     ['Payment terms', termFor(quote.paymentTerms, quote.paymentTermsEn, language)],
     ['Delivery terms', termFor(quote.deliveryTerms, quote.deliveryTermsEn, language)],
@@ -166,7 +177,7 @@ ${printCss}
 <section class="document-title"><h2>${escape(t(options.title))}</h2>${language === 'th' ? `<p>${escape(options.englishTitle)}</p>` : ''}</section>
 <section class="facts"><div><div class="field-label">${escape(t('Customer'))}</div><div class="customer-name">${escape(quote.customer.companyName || quote.customer.name)}</div><div class="customer-details">${[quote.customer.contactName, quote.customer.billingAddress, [quote.customer.phone, quote.customer.email].filter(Boolean).join(' · ')].filter(Boolean).map(escape).join('<br>')}</div></div><dl class="document-facts"><dt>${escape(t('Issue date'))}</dt><dd>${escape(date(quote.issueDate))}</dd><dt>${escape(t(options.secondDateLabel))}</dt><dd>${escape(date(quote.validUntil))}</dd>${options.reference ? `<dt>${escape(t(options.reference[0]))}</dt><dd>${escape(options.reference[1])}</dd>` : ''}<dt>${escape(t('Sales contact'))}</dt><dd>${escape(quote.salesContactName)}</dd></dl></section>
 <h3 class="section-title">${escape(t('Products'))}</h3><table><colgroup><col style="width:12%"><col style="width:32%"><col style="width:7%"><col style="width:17%"><col style="width:13%"><col style="width:19%"></colgroup><thead><tr><th>${escape(t('Photo'))}</th><th>${escape(t('Description'))}</th><th class="num">${escape(t('Qty'))}</th><th class="num">${escape(t('Unit price'))}</th><th class="num">${escape(t('Discount'))}</th><th class="num">${escape(t('Line total'))}</th></tr></thead><tbody>${quote.items.map((item) => `<tr><td class="photo">${image(assets[item.id], 'product-image')}</td><td class="item"><div class="product">${escape(quotationItemTitle(item.productName, item.specification))}</div><div class="product-meta">${escape(item.sku)}</div>${item.description ? `<div class="description">${escape(item.description)}</div>` : ''}${!options.hideStockNotes && (item.productStatus === 'SOLD' || item.productStatus === 'RESERVED') ? `<div class="description">${escape(t(item.productStatus === 'SOLD' ? 'This product is sold.' : 'This product is reserved.'))}</div>` : ''}</td><td class="num" data-label="${escape(t('Qty'))}">${escape(item.quantity)}</td><td class="num" data-label="${escape(t('Unit price'))}">${escape(amount(item.unitPrice))}</td><td class="num" data-label="${escape(t('Discount'))}">${escape(amount(item.discount))}</td><td class="num line-total" data-label="${escape(t('Line total'))}">${escape(amount(item.lineTotal))}</td></tr>`).join('')}</tbody></table>
-<section class="totals">${totalRows.map(([label, value]) => `<div class="total-line${label === 'Before tax' ? ' before-tax' : ''}"><span>${escape(t(label))}</span><span>${escape(amount(value))}</span></div>`).join('')}<div class="grand"><span>${escape(t('Grand total'))}</span><strong>${escape(amount(quote.grandTotal))}</strong></div>${(options.afterTotal ?? []).map(([label, value]) => `<div class="total-line after-total"><span>${escape(t(label))}</span><span>${escape(amount(value))}</span></div>`).join('')}</section>
+<section class="totals">${totalRows.map(([label, value]) => `<div class="total-line${label === 'Before tax' ? ' before-tax' : ''}"><span>${escape(t(label))}</span><span>${escape(amount(value))}</span></div>`).join('')}<div class="grand"><span>${escape(t('Grand total'))}</span><strong>${escape(amount(quote.grandTotal))}</strong></div>${[...(options.afterTotal ?? []), ...withholdingRows].map(([label, value]) => `<div class="total-line after-total"><span>${escape(t(label))}</span><span>${escape(amount(value))}</span></div>`).join('')}</section>
 ${terms.length ? `<section class="terms"><h3 class="terms-title">${escape(t('Terms'))}</h3><div class="terms-grid">${terms.map(([label, value]) => `<div class="term"><strong>${escape(t(label))}</strong><p>${escape(value)}</p></div>`).join('')}</div></section>` : ''}
 <footer class="document-footer"><span>${escape(companyName)}</span><span>${escape(quote.quotationNumber)}</span></footer></main></body></html>`;
 }
