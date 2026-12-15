@@ -50,6 +50,8 @@ export const invoiceUpdateInput = z
     vatRate: z.number().finite().min(0).max(100),
     taxMode: z.enum(['EXCLUSIVE', 'INCLUSIVE']),
     depositAmount: money,
+    /** Account to print; null = the default account. */
+    bankAccountId: z.string().min(1).nullable().default(null),
     paymentTerms: z.string().trim().max(2000).default(''),
     paymentTermsEn: z.string().trim().max(2000).default(''),
     warrantyTerms: z.string().trim().max(2000).default(''),
@@ -120,6 +122,7 @@ export type Invoice = {
   grandTotal: number;
   beforeTax: number;
   depositAmount: number;
+  bankAccountId: string | null;
   /** Invoices carry payment and warranty terms only (no delivery terms). */
   paymentTerms: string;
   paymentTermsEn: string;

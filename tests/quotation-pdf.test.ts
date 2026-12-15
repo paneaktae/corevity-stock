@@ -7,7 +7,7 @@ import type { Quotation } from '../shared/quotations';
 const localFont = (name: string) => `data:font/woff;base64,${readFileSync(`node_modules/@fontsource/noto-sans-thai/files/${name}`).toString('base64')}`;
 
 const quote: Quotation = {
-  id: 'pdf-test', quotationNumber: 'QT-2026-0001', customerId: 'customer', leadId: null,
+  id: 'pdf-test', bankAccountId: null, quotationNumber: 'QT-2026-0001', customerId: 'customer', leadId: null,
   status: 'DRAFT', issueDate: '2026-10-12', validUntil: '2026-11-11', currency: 'THB',
   customer: { name: 'ลูกค้าทดสอบ', companyName: 'บริษัท Corevity', contactName: 'Sales Test', phone: '', email: '', billingAddress: 'กรุงเทพมหานคร Bangkok' },
   company: { companyNameTh: 'บริษัท Corevity', companyNameEn: 'Corevity Co., Ltd.', address: 'Bangkok, Thailand', phone: '02-000-0000', email: 'sales@example.test', taxId: '', lineUrl: '', facebookUrl: '', whatsappNumber: '', instagramUrl: '', bankDetails: '', paymentTerms: '50% deposit', deliveryTerms: '', warrantyTerms: '', paymentTermsEn: '', deliveryTermsEn: '', warrantyTermsEn: '', bankDetailsEn: '', bankAccountNumber: '', defaultVatRate: 7, logoAvailable: false },

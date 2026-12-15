@@ -5,6 +5,7 @@ import type { Customer, CustomerDetail, CustomerInput, Product, ProductDetail } 
 import type { Quotation, QuotationInput, QuotationItemInput, QuotationStatus } from '../../shared/quotations';
 import { quotationItemTitle, quotationStatuses } from '../../shared/quotations';
 import { calculateQuotationTotals, fromMinor, toMinor } from '../../shared/quotation-money';
+import { BankAccountSelect } from '../components/BankAccountSelect';
 import { api, date, useData, useDebounce } from '../lib';
 import { getLanguage, t } from '../i18n';
 import { AddLink, Badge, Empty, ErrorBox, Field, Header, Loading } from '../components/ui';
@@ -61,6 +62,7 @@ function blankForm(defaultVatRate = 7, query?: URLSearchParams): DraftForm {
     deliveryTermsEn: '',
     warrantyTermsEn: '',
     showBankAccount: false,
+    bankAccountId: null,
     notes: '',
   };
 }
@@ -94,6 +96,7 @@ function draftFromQuote(quote: Quotation): DraftForm {
     deliveryTermsEn: quote.deliveryTermsEn,
     warrantyTermsEn: quote.warrantyTermsEn,
     showBankAccount: quote.showBankAccount,
+    bankAccountId: quote.bankAccountId,
     notes: quote.notes,
   };
 }
@@ -273,7 +276,7 @@ export function QuotationForm() {
         <section className="panel quotation-section"><h2>{t('Terms and notes')}</h2><p className="muted">{t('Write each term in Thai and English. Thai documents print the Thai text, English documents the English text.')}</p>
           {([['paymentTerms','paymentTermsEn','Payment terms'],['deliveryTerms','deliveryTermsEn','Delivery terms'],['warrantyTerms','warrantyTermsEn','Warranty terms']] as const).map(([thKey,enKey,label])=><BilingualTermField key={thKey} label={label} thai={form[thKey]} english={form[enKey]} onThai={(value)=>setForm({...form,[thKey]:value})} onEnglish={(value)=>setForm({...form,[enKey]:value})}/>)}
         <Field label={t('Additional notes')}><textarea rows={3} value={form.notes} onChange={(e)=>setForm({...form,notes:e.target.value})}/></Field>
-        <label className="quotation-check"><input type="checkbox" checked={form.showBankAccount} onChange={(e)=>setForm({...form,showBankAccount:e.target.checked})}/>{t('Show bank account name and number on this quotation')}</label></section>
+        <label className="quotation-check"><input type="checkbox" checked={form.showBankAccount} onChange={(e)=>setForm({...form,showBankAccount:e.target.checked})}/>{t('Show bank account name and number on this quotation')}</label>{form.showBankAccount&&<BankAccountSelect value={form.bankAccountId} onChange={(accountId)=>setForm({...form,bankAccountId:accountId})}/>}</section>
       </div>
       <aside className="panel quotation-summary"><h2>{t('Summary')}</h2>
         {[[t('Subtotal'),summary.subtotal],[t('Special discount'),-Number(form.discount||0)],[t('Delivery fee'),Number(form.deliveryFee||0)],[t('Installation fee'),Number(form.installationFee||0)],[t('Other charges'),Number(form.otherCharges||0)],...(form.vatEnabled?[[t('Before tax'),summary.beforeTax],[t('VAT'),summary.vat]] as [string,number][]:[])].map(([label,value])=><div className="quotation-summary-line" key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value),form.currency)}</strong></div>)}
@@ -325,7 +328,7 @@ export function QuotationPage() {
       <div className="quotation-detail-totals">{[[t('Subtotal'),quote.subtotal],[t('Special discount'),-quote.discount],[t('Delivery fee'),quote.deliveryFee],[t('Installation fee'),quote.installationFee],[t('Other charges'),quote.otherCharges],...(quote.vatEnabled?[[t('Before tax'),quote.beforeTax] as [string,number],[`${t('VAT')} (${quote.vatRate}%)`,quote.vatAmount] as [string,number]]:[])].map(([label,value])=><div key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value),quote.currency)}</strong></div>)}<div className="quotation-grand-total"><span>{t('Grand total')}</span><strong>{formatCurrency(quote.grandTotal,quote.currency)}</strong></div></div>
       {([['Payment terms',quote.paymentTerms,quote.paymentTermsEn],['Delivery terms',quote.deliveryTerms,quote.deliveryTermsEn],['Warranty terms',quote.warrantyTerms,quote.warrantyTermsEn]] as const).map(([label,thai,english])=><BilingualTermText key={label} label={label} thai={thai} english={english}/>)}
       {quote.notes&&<div className="quotation-detail-term"><strong>{t('Additional notes')}</strong><p>{quote.notes}</p></div>}
-      {quote.showBankAccount&&<div className="quotation-detail-term"><strong>{t('Bank account')}</strong><p>{[quote.company.bankDetails,quote.company.bankAccountNumber].filter(Boolean).join(' · ')||t('Add the bank account in Settings.')}</p></div>}
+      {quote.showBankAccount&&<div className="quotation-detail-term"><strong>{t('Bank account')}</strong><p>{[quote.company.bankName,quote.company.bankDetails,quote.company.bankAccountNumber].filter(Boolean).join(' · ')||t('Add the bank account in Settings.')}</p></div>}
       <div className="quotation-status-actions"><h3>{t('Change status')}</h3><div>{quotationStatuses.filter((status)=>status!==quote.status).map((status)=><button key={status} type="button" disabled={busy} onClick={()=>void changeStatus(status)}>{t(status)}</button>)}</div></div>
       <div className="quotation-history"><h3>{t('Status history')}</h3>{quote.history.map((entry)=><div key={entry.id}><span>{date(entry.createdAt)}</span><strong>{entry.fromStatus?t(entry.fromStatus):t('Created')} → {t(entry.toStatus)}</strong><small>{entry.changedBy}</small></div>)}</div>
     </div>

@@ -3584,3 +3584,152 @@ describe('gym space designer layouts', () => {
     }
   });
 });
+
+describe('bank accounts', () => {
+  type Account = {
+    id: string;
+    bankName: string;
+    accountName: string;
+    accountNumber: string;
+    isDefault: boolean;
+    active: boolean;
+    usageCount: number;
+  };
+  const accountBody = (name: string, extra: Record<string, unknown> = {}) => ({
+    bankName: 'KBank',
+    accountName: name,
+    accountNameEn: `${name} EN`,
+    accountNumber: '123-4-56789-0',
+    ...extra,
+  });
+  const createAccount = async (name: string, extra: Record<string, unknown> = {}) => {
+    const response = await request('/bank-accounts', 'POST', accountBody(name, extra));
+    expect(response.status).toBe(201);
+    return json<Account>(response);
+  };
+  async function quote(customerId: string, productId: string, extra: Record<string, unknown> = {}) {
+    const response = await request('/quotations', 'POST', {
+      customerId,
+      issueDate: '2026-12-16',
+      validUntil: '2027-01-16',
+      currency: 'THB',
+      items: [
+        { productId, imageId: null, displayName: 'Bank item', description: '', quantity: 1, unitPrice: 1000, discount: 0 },
+      ],
+      discount: 0,
+      deliveryFee: 0,
+      installationFee: 0,
+      otherCharges: 0,
+      vatEnabled: false,
+      vatRate: 7,
+      taxMode: 'EXCLUSIVE',
+      paymentTerms: '',
+      deliveryTerms: '',
+      warrantyTerms: '',
+      notes: '',
+      ...extra,
+    });
+    expect(response.status).toBe(201);
+    return json<Quotation>(response);
+  }
+
+  it('keeps one default account and protects accounts that documents use', async () => {
+    const db = await mf.getD1Database('DB');
+    await db.prepare('UPDATE invoices SET bank_account_id=NULL').run();
+    await db.prepare('UPDATE quotations SET bank_account_id=NULL').run();
+    await db.prepare('DELETE FROM bank_accounts').run();
+    const first = await createAccount('First');
+    expect(first.isDefault).toBe(true);
+    const second = await createAccount('Second');
+    expect(second.isDefault).toBe(false);
+    const third = await createAccount('Third', { isDefault: true });
+    expect(third.isDefault).toBe(true);
+    let list = await json<Account[]>(await request('/bank-accounts'));
+    expect(list.filter((account) => account.isDefault).map((account) => account.id)).toEqual([third.id]);
+    // The default account cannot be turned off, un-defaulted or deleted.
+    const body = accountBody('Third');
+    expect((await request(`/bank-accounts/${third.id}`, 'PATCH', { ...body, isDefault: true, active: false })).status).toBe(422);
+    expect((await request(`/bank-accounts/${third.id}`, 'PATCH', { ...body, isDefault: false })).status).toBe(409);
+    expect((await request(`/bank-accounts/${third.id}`, 'DELETE')).status).toBe(409);
+    // Another account can be turned off and deleted while unused.
+    expect((await request(`/bank-accounts/${second.id}`, 'PATCH', accountBody('Second', { active: false }))).status).toBe(200);
+    expect((await request(`/bank-accounts/${second.id}`, 'DELETE')).status).toBe(200);
+    list = await json<Account[]>(await request('/bank-accounts'));
+    expect(list.map((account) => account.id)).not.toContain(second.id);
+  });
+
+  it('prints the chosen account on a quotation and locks it to the document', async () => {
+    const db = await mf.getD1Database('DB');
+    await db.prepare('UPDATE invoices SET bank_account_id=NULL').run();
+    await db.prepare('UPDATE quotations SET bank_account_id=NULL').run();
+    await db.prepare('DELETE FROM bank_accounts').run();
+    const main = await createAccount('Main');
+    const other = await createAccount('Other', { bankName: 'SCB', accountNumber: '999-9-99999-9' });
+    const buyer = await customer();
+    const item = await product('Bank Quote');
+    const chosen = await quote(buyer.id, item.id, { showBankAccount: true, bankAccountId: other.id });
+    expect(chosen.bankAccountId).toBe(other.id);
+    expect(chosen.company.bankName).toBe('SCB');
+    expect(chosen.company.bankDetails).toBe('Other');
+    expect(chosen.company.bankAccountNumber).toBe('999-9-99999-9');
+    // No choice stores the current default, so later default changes do not alter it.
+    const defaulted = await quote(buyer.id, item.id, { showBankAccount: true });
+    expect(defaulted.bankAccountId).toBe(main.id);
+    const hidden = await quote(buyer.id, item.id, { showBankAccount: false, bankAccountId: other.id });
+    expect(hidden.bankAccountId).toBeNull();
+    expect((await request(`/bank-accounts/${other.id}`, 'PATCH', accountBody('Other', { isDefault: true }))).status).toBe(200);
+    const reread = await json<Quotation>(await request(`/quotations/${defaulted.id}`));
+    expect(reread.company.bankDetails).toBe('Main');
+    // Unknown and turned-off accounts cannot be newly chosen; used ones cannot be deleted.
+    const bad = await request('/quotations', 'POST', { ...chosen, showBankAccount: true, bankAccountId: 'missing', items: [{ productId: item.id, imageId: null, displayName: 'x', description: '', quantity: 1, unitPrice: 1, discount: 0 }] });
+    expect(bad.status).toBe(422);
+    expect((await request(`/bank-accounts/${main.id}`, 'PATCH', accountBody('Main', { active: false }))).status).toBe(200);
+    expect((await request(`/bank-accounts/${main.id}`, 'DELETE')).status).toBe(409);
+    const list = await json<Account[]>(await request('/bank-accounts'));
+    expect(list.find((account) => account.id === main.id)?.usageCount).toBeGreaterThan(0);
+    // A turned-off account still prints on documents that already use it.
+    const old = await json<Quotation>(await request(`/quotations/${defaulted.id}`));
+    expect(old.company.bankDetails).toBe('Main');
+  });
+
+  it('gives invoices the quotation account and lets a draft change it', async () => {
+    const db = await mf.getD1Database('DB');
+    await db.prepare('UPDATE invoices SET bank_account_id=NULL').run();
+    await db.prepare('UPDATE quotations SET bank_account_id=NULL').run();
+    await db.prepare('DELETE FROM bank_accounts').run();
+    const main = await createAccount('Main');
+    const other = await createAccount('Other');
+    const buyer = await customer();
+    const item = await product('Bank Invoice');
+    const fromChoice = await quote(buyer.id, item.id, { showBankAccount: true, bankAccountId: other.id });
+    const invoiceA = await json<Invoice>(await request('/invoices', 'POST', { quotationId: fromChoice.id }));
+    expect(invoiceA.bankAccountId).toBe(other.id);
+    expect(invoiceA.company.bankDetails).toBe('Other');
+    const item2 = await product('Bank Invoice 2');
+    const noBank = await quote(buyer.id, item2.id);
+    const invoiceB = await json<Invoice>(await request('/invoices', 'POST', { quotationId: noBank.id }));
+    expect(invoiceB.bankAccountId).toBe(main.id);
+    const payload = {
+      issueDate: invoiceB.issueDate,
+      dueDate: invoiceB.dueDate,
+      items: invoiceB.items.map((line) => ({ id: line.id, displayName: line.productName, description: line.description, quantity: line.quantity, unitPrice: line.unitPrice, discount: line.discount })),
+      discount: 0,
+      deliveryFee: 0,
+      installationFee: 0,
+      otherCharges: 0,
+      vatEnabled: false,
+      vatRate: 7,
+      taxMode: 'EXCLUSIVE',
+      depositAmount: 0,
+      paymentTerms: '',
+      paymentTermsEn: '',
+      warrantyTerms: '',
+      warrantyTermsEn: '',
+      notes: '',
+    };
+    const edited = await request(`/invoices/${invoiceB.id}`, 'PATCH', { ...payload, bankAccountId: other.id });
+    expect(edited.status).toBe(200);
+    expect((await json<Invoice>(await request(`/invoices/${invoiceB.id}`))).company.bankDetails).toBe('Other');
+    expect((await request(`/invoices/${invoiceB.id}`, 'PATCH', { ...payload, bankAccountId: 'missing' })).status).toBe(422);
+  });
+});

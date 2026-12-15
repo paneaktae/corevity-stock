@@ -153,6 +153,7 @@ export function quotationPrintHtml(
     ['Warranty terms', termFor(quote.warrantyTerms, quote.warrantyTermsEn, language)],
     ...(options.showBankAccount
       ? [
+          ['Bank', company.bankName ?? ''],
           ['Bank account name', termFor(company.bankDetails, company.bankDetailsEn ?? '', language)],
           ['Bank account number', company.bankAccountNumber ?? ''],
         ]

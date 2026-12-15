@@ -199,6 +199,7 @@ export const quotations = sqliteTable('quotations', {
   deliveryTermsEn: text('delivery_terms_en').notNull().default(''),
   warrantyTermsEn: text('warranty_terms_en').notNull().default(''),
   showBankAccount: integer('show_bank_account', { mode: 'boolean' }).notNull().default(false),
+  bankAccountId: text('bank_account_id'),
   notes: text('notes').notNull(),
   createdBy: text('created_by').notNull(),
   ...timestamps,
@@ -266,6 +267,7 @@ export const invoices = sqliteTable('invoices', {
   warrantyTerms: text('warranty_terms').notNull(),
   paymentTermsEn: text('payment_terms_en').notNull().default(''),
   warrantyTermsEn: text('warranty_terms_en').notNull().default(''),
+  bankAccountId: text('bank_account_id'),
   notes: text('notes').notNull(),
   createdBy: text('created_by').notNull(),
   ...timestamps,
@@ -547,4 +549,15 @@ export const expenseAuditLogs = sqliteTable('expense_audit_logs', {
   details: text('details').notNull().default('{}'),
   actorEmail: text('actor_email').notNull(),
   createdAt: text('created_at').notNull(),
+});
+export const bankAccounts = sqliteTable('bank_accounts', {
+  id: text('id').primaryKey(),
+  bankName: text('bank_name').notNull().default(''),
+  accountName: text('account_name').notNull().default(''),
+  accountNameEn: text('account_name_en').notNull().default(''),
+  accountNumber: text('account_number').notNull().default(''),
+  isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
+  active: integer('active', { mode: 'boolean' }).notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+  ...timestamps,
 });

@@ -15,6 +15,12 @@ import {
   type QuotationStatus,
 } from '../shared/quotations';
 import {
+  assertBankAccountChoice,
+  pinnedBankAccountId,
+  resolveBankAccount,
+  withBankAccount,
+} from './bank-accounts';
+import {
   calculateQuotationTotals,
   fromMinor,
   toMinor,
@@ -79,6 +85,7 @@ type QuoteRow = {
   delivery_terms_en: string;
   warranty_terms_en: string;
   show_bank_account?: number;
+  bank_account_id?: string | null;
   notes: string;
   created_by: string;
   created_at: string;
@@ -237,6 +244,7 @@ function toQuote(
   items: ItemRow[],
   history: Quotation['history'],
   profile: CompanyRow | null,
+  bank: Awaited<ReturnType<typeof resolveBankAccount>>,
   invoice: Quotation['invoice'] = null,
 ): Quotation {
   return {
@@ -256,7 +264,10 @@ function toQuote(
       email: '',
       billingAddress: '',
     }),
-    company: { ...companyInput(profile), logoAvailable: !!profile?.logo_key },
+    company: {
+      ...withBankAccount(companyInput(profile), bank),
+      logoAvailable: !!profile?.logo_key,
+    },
     salesContactEmail: row.sales_contact_email,
     salesContactName: row.sales_contact_name,
     items: items.map(toItem),
@@ -284,6 +295,7 @@ function toQuote(
     deliveryTermsEn: row.delivery_terms_en ?? '',
     warrantyTermsEn: row.warranty_terms_en ?? '',
     showBankAccount: !!row.show_bank_account,
+    bankAccountId: row.bank_account_id ?? null,
     notes: row.notes,
     createdBy: row.created_by,
     createdAt: row.created_at,
@@ -298,7 +310,7 @@ async function getQuote(database: D1Database, quoteId: string) {
     .bind(quoteId)
     .first<QuoteRow>();
   if (!row) fail(404, 'Quotation not found.');
-  const [items, history, profile, invoice] = await Promise.all([
+  const [items, history, profile, bank, invoice] = await Promise.all([
     database
       .prepare(
         'SELECT i.*,p.status AS product_status,p.target_body_part AS product_spec FROM quotation_items i LEFT JOIN products p ON p.id=i.product_id WHERE i.quotation_id=? ORDER BY i.sort_order,i.rowid',
@@ -312,6 +324,7 @@ async function getQuote(database: D1Database, quoteId: string) {
       .bind(quoteId)
       .all<Quotation['history'][number]>(),
     companyRow(database),
+    resolveBankAccount(database, row.bank_account_id),
     database
       .prepare(
         "SELECT id,invoice_number AS invoiceNumber,status FROM invoices WHERE quotation_id=? ORDER BY status='CANCELLED',created_at DESC LIMIT 1",
@@ -322,7 +335,7 @@ async function getQuote(database: D1Database, quoteId: string) {
   return {
     row,
     items: items.results,
-    quote: toQuote(row, items.results, history.results, profile, invoice),
+    quote: toQuote(row, items.results, history.results, profile, bank, invoice),
   };
 }
 async function getCustomer(database: D1Database, customerId: string) {
@@ -561,13 +574,14 @@ function englishTermsStatement(
 ) {
   return database
     .prepare(
-      `UPDATE quotations SET payment_terms_en=?,delivery_terms_en=?,warranty_terms_en=?,show_bank_account=? WHERE id=?${draftOnly ? " AND status='DRAFT'" : ''}`,
+      `UPDATE quotations SET payment_terms_en=?,delivery_terms_en=?,warranty_terms_en=?,show_bank_account=?,bank_account_id=? WHERE id=?${draftOnly ? " AND status='DRAFT'" : ''}`,
     )
     .bind(
       input.paymentTermsEn,
       input.deliveryTermsEn,
       input.warrantyTermsEn,
       input.showBankAccount ? 1 : 0,
+      input.showBankAccount ? input.bankAccountId : null,
       quoteId,
     );
 }
@@ -754,6 +768,10 @@ quotationRoutes.post('/', async (c) => {
   const database = c.env.DB;
   const totals = totalsFor(input);
   const customer = customerSnapshot(await getCustomer(database, input.customerId));
+  if (input.showBankAccount) {
+    await assertBankAccountChoice(database, input.bankAccountId);
+    input.bankAccountId = await pinnedBankAccountId(database, input.bankAccountId);
+  }
   if (input.leadId) {
     const lead = await database
       .prepare('SELECT customer_id FROM leads WHERE id=?')
@@ -849,6 +867,10 @@ quotationRoutes.patch('/:id', async (c) => {
   const { row: current } = await getQuote(database, quoteId);
   if (current.status !== 'DRAFT') fail(409, 'Only draft quotations can be edited.');
   const customer = customerSnapshot(await getCustomer(database, input.customerId));
+  if (input.showBankAccount) {
+    await assertBankAccountChoice(database, input.bankAccountId, current.bank_account_id ?? null);
+    input.bankAccountId = await pinnedBankAccountId(database, input.bankAccountId);
+  }
   if (input.leadId) {
     const lead = await database
       .prepare('SELECT customer_id FROM leads WHERE id=?')
@@ -989,7 +1011,7 @@ quotationRoutes.post('/:id/duplicate', async (c) => {
     ).bind(newId,newNumber,row.customer_id,row.lead_id,'DRAFT',today,due,row.currency,row.customer_snapshot,JSON.stringify(newCompany),email,await salespersonName(c.env.DB,email),row.subtotal_minor,row.discount_minor,row.delivery_fee_minor,row.installation_fee_minor,row.other_charges_minor,row.vat_enabled,row.vat_rate_bps,row.tax_mode,row.vat_minor,row.grand_total_minor,row.payment_terms,row.delivery_terms,row.warranty_terms,row.notes,email,createdAt,createdAt);
     await c.env.DB.batch([
       insertQuote,
-      c.env.DB.prepare('UPDATE quotations SET payment_terms_en=?,delivery_terms_en=?,warranty_terms_en=?,show_bank_account=? WHERE id=?').bind(row.payment_terms_en ?? '',row.delivery_terms_en ?? '',row.warranty_terms_en ?? '',row.show_bank_account ? 1 : 0,newId),
+      c.env.DB.prepare('UPDATE quotations SET payment_terms_en=?,delivery_terms_en=?,warranty_terms_en=?,show_bank_account=?,bank_account_id=? WHERE id=?').bind(row.payment_terms_en ?? '',row.delivery_terms_en ?? '',row.warranty_terms_en ?? '',row.show_bank_account ? 1 : 0,row.bank_account_id ?? null,newId),
       ...newItems.map((item)=>itemStatement(c.env.DB,newId,item)),
       c.env.DB.prepare("INSERT INTO quotation_status_history(id,quotation_id,from_status,to_status,changed_by,created_at) VALUES(?,?,NULL,'DRAFT',?,?)").bind(id(),newId,email,createdAt),
       c.env.DB.prepare('INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) VALUES(?,?,?,?,?,?,?)').bind(id(),'quotation',newId,'duplicated',`Quotation ${newNumber} duplicated`,email,createdAt),

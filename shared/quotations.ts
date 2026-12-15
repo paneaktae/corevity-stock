@@ -47,6 +47,8 @@ export const quotationInput = z
     warrantyTermsEn: z.string().trim().max(2000).default(''),
     /** Print the bank account name and number from Settings on this quotation. */
     showBankAccount: z.boolean().default(false),
+    /** Account to print when showBankAccount is on; null = the default account. */
+    bankAccountId: z.string().min(1).nullable().default(null),
     notes: z.string().trim().max(5000).default(''),
   })
   .strict()
@@ -105,6 +107,8 @@ export type QuotationCustomerSnapshot = {
 };
 export type QuotationCompanySnapshot = QuotationSettingsInput & {
   logoAvailable: boolean;
+  /** Bank name of the account chosen for the document (bankDetails/bankAccountNumber hold the rest). */
+  bankName?: string;
 };
 export type QuotationItem = {
   id: string;
@@ -158,6 +162,7 @@ export type Quotation = {
   deliveryTermsEn: string;
   warrantyTermsEn: string;
   showBankAccount: boolean;
+  bankAccountId: string | null;
   notes: string;
   createdBy: string;
   createdAt: string;

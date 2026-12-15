@@ -36,6 +36,12 @@ import {
   type CompanyRow,
 } from './quotations';
 import { attachmentMime } from './finance';
+import {
+  assertBankAccountChoice,
+  pinnedBankAccountId,
+  resolveBankAccount,
+  withBankAccount,
+} from './bank-accounts';
 import { activeDeliveryNumbers, cancelledDeliveryPhotoKeys } from './delivery-notes';
 
 function fail(status: 404 | 409 | 422, message: string): never {
@@ -83,6 +89,7 @@ type InvoiceRow = {
   warranty_terms: string;
   payment_terms_en: string;
   warranty_terms_en: string;
+  bank_account_id?: string | null;
   notes: string;
   created_by: string;
   created_at: string;
@@ -131,6 +138,8 @@ type QuoteSourceRow = {
   warranty_terms: string;
   payment_terms_en: string;
   warranty_terms_en: string;
+  show_bank_account?: number;
+  bank_account_id?: string | null;
   notes: string;
 };
 type QuoteItemSourceRow = {
@@ -192,6 +201,7 @@ function toInvoice(
   items: InvoiceItemRow[],
   history: Invoice['history'],
   profile: CompanyRow | null,
+  bank: Awaited<ReturnType<typeof resolveBankAccount>>,
   attachments: InvoiceAttachment[] = [],
 ): Invoice {
   return {
@@ -206,7 +216,10 @@ function toInvoice(
     dueDate: row.due_date,
     currency: row.currency,
     customer: parse(row.customer_snapshot, emptyCustomer),
-    company: { ...companyInput(profile), logoAvailable: !!profile?.logo_key },
+    company: {
+      ...withBankAccount(companyInput(profile), bank),
+      logoAvailable: !!profile?.logo_key,
+    },
     salesContactEmail: row.sales_contact_email,
     salesContactName: row.sales_contact_name,
     items: items.map(toItem),
@@ -228,6 +241,7 @@ function toInvoice(
         row.other_charges_minor,
     ),
     depositAmount: fromMinor(row.deposit_minor),
+    bankAccountId: row.bank_account_id ?? null,
     paymentTerms: row.payment_terms,
     paymentTermsEn: row.payment_terms_en ?? '',
     warrantyTerms: row.warranty_terms,
@@ -248,7 +262,7 @@ async function getInvoice(database: D1Database, invoiceId: string) {
     .bind(invoiceId)
     .first<InvoiceRow>();
   if (!row) fail(404, 'Invoice not found.');
-  const [items, history, profile, attachments] = await Promise.all([
+  const [items, history, profile, bank, attachments] = await Promise.all([
     database
       .prepare(
         'SELECT ii.*,p.status AS product_status,p.target_body_part AS product_spec,r.customer_id AS reserved_for FROM invoice_items ii LEFT JOIN products p ON p.id=ii.product_id LEFT JOIN reservations r ON r.product_id=ii.product_id WHERE ii.invoice_id=? ORDER BY ii.sort_order,ii.rowid',
@@ -262,6 +276,7 @@ async function getInvoice(database: D1Database, invoiceId: string) {
       .bind(invoiceId)
       .all<Invoice['history'][number]>(),
     companyRow(database),
+    resolveBankAccount(database, row.bank_account_id),
     database
       .prepare(
         'SELECT id,file_name AS fileName,mime_type AS mimeType,file_size AS fileSize,created_by AS createdBy,created_at AS createdAt FROM invoice_attachments WHERE invoice_id=? ORDER BY created_at,id',
@@ -272,7 +287,7 @@ async function getInvoice(database: D1Database, invoiceId: string) {
   return {
     row,
     items: items.results,
-    invoice: toInvoice(row, items.results, history.results, profile, attachments.results),
+    invoice: toInvoice(row, items.results, history.results, profile, bank, attachments.results),
   };
 }
 async function reserveInvoiceNumber(database: D1Database, year: number) {
@@ -438,6 +453,11 @@ invoiceRoutes.post('/', async (c) => {
     .bind(quotationId)
     .first<QuoteSourceRow>();
   if (!quote) fail(404, 'Quotation not found.');
+  // Invoices always print a bank account: the quotation's choice, else the default.
+  const invoiceBankId = await pinnedBankAccountId(
+    database,
+    quote.show_bank_account ? (quote.bank_account_id ?? null) : null,
+  );
   if (quote.status === 'CANCELLED' || quote.status === 'REJECTED')
     fail(409, 'Cancelled or rejected quotations cannot be invoiced.');
   const active = await database
@@ -545,8 +565,13 @@ invoiceRoutes.post('/', async (c) => {
           createdAt,
         ),
       database
-        .prepare('UPDATE invoices SET payment_terms_en=?,warranty_terms_en=? WHERE id=?')
-        .bind(quote.payment_terms_en ?? '', quote.warranty_terms_en ?? '', invoiceId),
+        .prepare('UPDATE invoices SET payment_terms_en=?,warranty_terms_en=?,bank_account_id=? WHERE id=?')
+        .bind(
+          quote.payment_terms_en ?? '',
+          quote.warranty_terms_en ?? '',
+          invoiceBankId,
+          invoiceId,
+        ),
       ...itemStatements,
       database
         .prepare(
@@ -602,6 +627,8 @@ invoiceRoutes.patch('/:id', async (c) => {
   const invoiceId = c.req.param('id');
   const { row, items } = await getInvoice(database, invoiceId);
   if (row.status !== 'DRAFT') fail(409, 'Only draft invoices can be edited.');
+  await assertBankAccountChoice(database, input.bankAccountId, row.bank_account_id ?? null);
+  input.bankAccountId = await pinnedBankAccountId(database, input.bankAccountId);
   const existing = new Map(items.map((item) => [item.id, item]));
   const seen = new Set<string>();
   for (const item of input.items) {
@@ -638,7 +665,7 @@ invoiceRoutes.patch('/:id', async (c) => {
   const result = await database.batch([
     database
       .prepare(
-        "UPDATE invoices SET issue_date=?,due_date=?,subtotal_minor=?,discount_minor=?,delivery_fee_minor=?,installation_fee_minor=?,other_charges_minor=?,vat_enabled=?,vat_rate_bps=?,tax_mode=?,vat_minor=?,grand_total_minor=?,deposit_minor=?,payment_terms=?,payment_terms_en=?,warranty_terms=?,warranty_terms_en=?,notes=?,updated_at=? WHERE id=? AND status='DRAFT'",
+        "UPDATE invoices SET issue_date=?,due_date=?,subtotal_minor=?,discount_minor=?,delivery_fee_minor=?,installation_fee_minor=?,other_charges_minor=?,vat_enabled=?,vat_rate_bps=?,tax_mode=?,vat_minor=?,grand_total_minor=?,deposit_minor=?,payment_terms=?,payment_terms_en=?,warranty_terms=?,warranty_terms_en=?,bank_account_id=?,notes=?,updated_at=? WHERE id=? AND status='DRAFT'",
       )
       .bind(
         input.issueDate,
@@ -658,6 +685,7 @@ invoiceRoutes.patch('/:id', async (c) => {
         input.paymentTermsEn,
         input.warrantyTerms,
         input.warrantyTermsEn,
+        input.bankAccountId,
         input.notes,
         now,
         invoiceId,

@@ -4,6 +4,7 @@ import { t } from '../i18n';
 import { ErrorBox, Field, Loading } from './ui';
 import { BilingualTermField } from './BilingualTerms';
 import { Languages } from 'lucide-react';
+import { BankAccountsManager } from './BankAccountsManager';
 
 type CompanyProfile = {
   companyNameTh: string;
@@ -36,7 +37,6 @@ const empty: CompanyProfile = {
 };
 
 const bilingualTerms = [
-  ['bankDetails', 'bankDetailsEn', 'Bank account name'],
   ['paymentTerms', 'paymentTermsEn', 'Default payment terms'],
   ['deliveryTerms', 'deliveryTermsEn', 'Default delivery terms'],
   ['warrantyTerms', 'warrantyTermsEn', 'Default warranty terms'],
@@ -221,7 +221,7 @@ export function QuotationSettingsPanel() {
           return (
             <Fragment key={thKey}>
               <BilingualTermField
-                label={thKey === 'bankDetails' ? `${t(label)} (${t('on invoices; optional on quotations')})` : label}
+                label={label}
                 thai={form[thKey]}
                 english={form[enKey]}
                 onThai={(value) => update(thKey, value)}
@@ -229,16 +229,6 @@ export function QuotationSettingsPanel() {
                 translating={translating === thKey}
                 onTranslate={translating ? undefined : () => void autoEnglish(term)}
               />
-              {thKey === 'bankDetails' && (
-                <Field label={`${t('Bank account number')} (${t('on invoices; optional on quotations')})`}>
-                  <input
-                    inputMode="numeric"
-                    placeholder="123-4-56789-0"
-                    value={form.bankAccountNumber}
-                    onChange={(e) => update('bankAccountNumber', e.target.value)}
-                  />
-                </Field>
-              )}
             </Fragment>
           );
         })}
@@ -246,6 +236,7 @@ export function QuotationSettingsPanel() {
           {busy ? t('Saving…') : t('Save quotation settings')}
         </button>
       </form>
+      <BankAccountsManager />
     </section>
   );
 }

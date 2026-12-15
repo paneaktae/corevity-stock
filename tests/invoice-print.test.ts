@@ -59,6 +59,9 @@ describe('invoice print layout', () => {
     const shown = quotationPrintHtml(withBank, {}, fonts, 'en', (v) => translate(v, 'en'), { title: 'Quotation', englishTitle: 'QUOTATION', secondDateLabel: 'Valid until', showBankAccount: true });
     expect(shown).toContain('<strong>Bank account name</strong><p>Kasikornbank, Corevity Co., Ltd.</p>');
     expect(shown).toContain('<strong>Bank account number</strong><p>123-4-56789-0</p>');
+    expect(shown).not.toContain('<strong>Bank</strong>');
+    const named = quotationPrintHtml({ ...withBank, company: { ...withBank.company, bankName: 'Kasikornbank' } }, {}, fonts, 'en', (v) => translate(v, 'en'), { title: 'Quotation', englishTitle: 'QUOTATION', secondDateLabel: 'Valid until', showBankAccount: true });
+    expect(named).toContain('<strong>Bank</strong><p>Kasikornbank</p>');
     expect(quotationPrintHtml(withBank, {}, fonts, 'th', (v) => translate(v, 'th'))).toContain('ส่วนลดพิเศษ');
   });
 

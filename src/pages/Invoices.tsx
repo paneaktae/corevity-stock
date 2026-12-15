@@ -15,6 +15,7 @@ import {
 import { quotationItemTitle, type Quotation } from '../../shared/quotations';
 import { calculateQuotationTotals, fromMinor, toMinor } from '../../shared/quotation-money';
 import type { PrintableDocument, PrintOptions } from '../quotationPrint';
+import { BankAccountSelect } from '../components/BankAccountSelect';
 import { api, date, useData, useDebounce } from '../lib';
 import { t } from '../i18n';
 import { AddLink, Badge, Empty, ErrorBox, Field, Header, Loading } from '../components/ui';
@@ -416,6 +417,7 @@ function draftFromInvoice(invoice: Invoice): DraftForm {
     vatRate: invoice.vatRate,
     taxMode: invoice.taxMode,
     depositAmount: invoice.depositAmount,
+    bankAccountId: invoice.bankAccountId,
     paymentTerms: invoice.paymentTerms,
     paymentTermsEn: invoice.paymentTermsEn,
     warrantyTerms: invoice.warrantyTerms,
@@ -507,6 +509,7 @@ export function InvoiceForm() {
         </div><label className="quotation-check"><input type="checkbox" checked={draft.vatEnabled} onChange={(e) => setForm({ ...draft, vatEnabled: e.target.checked })} />{t('Apply VAT')}</label></section>
         <section className="panel quotation-section"><h2>{t('Terms and notes')}</h2><p className="muted">{t('Write each term in Thai and English. Thai documents print the Thai text, English documents the English text.')}</p>
           {([['paymentTerms', 'paymentTermsEn', 'Payment terms'], ['warrantyTerms', 'warrantyTermsEn', 'Warranty terms']] as const).map(([thKey, enKey, label]) => <BilingualTermField key={thKey} label={label} thai={draft[thKey]} english={draft[enKey]} onThai={(value) => setForm({ ...draft, [thKey]: value })} onEnglish={(value) => setForm({ ...draft, [enKey]: value })} />)}
+        <BankAccountSelect value={draft.bankAccountId} onChange={(accountId) => setForm({ ...draft, bankAccountId: accountId })} />
         <Field label={t('Additional notes')}><textarea rows={3} value={draft.notes} onChange={(e) => setForm({ ...draft, notes: e.target.value })} /></Field></section>
       </div>
       <aside className="panel quotation-summary"><h2>{t('Summary')}</h2>

@@ -4505,3 +4505,14 @@ html[data-theme='dark'] .space-save.conflict, html[data-theme='dark'] .space-sav
 .space-present-floor { max-width: 180px; }
 .space-total { margin: 0 0 12px; padding: 8px 11px; border-radius: 8px; background: var(--brand-soft); font-size: 13px; }
 .space-card h2 small { font-weight: 400; }
+
+/* Bank accounts (Settings) */
+.bank-accounts { margin-top: 1.5rem; }
+.bank-account-list { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.5rem; }
+.bank-account-list li { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: space-between; align-items: center; padding: 0.6rem 0.75rem; border: 1px solid var(--line, #d9d9d9); border-radius: 8px; }
+.bank-account-list li > div:first-child { display: grid; gap: 0.15rem; min-width: 0; }
+.bank-account-list small { color: var(--muted, #666); }
+.bank-account-off { opacity: 0.6; }
+.bank-account-tag { display: inline-block; margin-right: 0.4rem; padding: 0 0.45rem; border-radius: 999px; background: var(--soft, #eee); font-size: 0.75rem; }
+.bank-account-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.bank-account-form { display: grid; gap: 0.75rem; margin-top: 0.5rem; }
