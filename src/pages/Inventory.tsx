@@ -886,7 +886,7 @@ export function ProductForm() {
                 error={fields[k]}
               >
                 <input
-                  disabled={form.status === 'SOLD' && !!id}
+                  disabled={k === 'sellingPrice' && form.status === 'SOLD' && !!id}
                   type="number"
                   inputMode="decimal"
                   min="0"

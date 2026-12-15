@@ -1867,6 +1867,31 @@ describe('D1-backed inventory and sales', () => {
         .status,
     ).toBe(409);
   });
+  it('lets the purchase cost of sold equipment be corrected but keeps its selling price', async () => {
+    const p = await product();
+    expect((await request(`/products/${p.id}/mark-sold`, 'POST')).status).toBe(200);
+    const db = await mf.getD1Database('DB');
+    const sale = () =>
+      db
+        .prepare('SELECT purchase_cost AS cost, selling_price AS price FROM product_sales WHERE product_id=?')
+        .bind(p.id)
+        .first<{ cost: number; price: number }>();
+    const before = await sale();
+    const fixed = await request(`/products/${p.id}`, 'PATCH', { purchaseCost: 12345.5 });
+    expect(fixed.status).toBe(200);
+    expect((await json<{ purchaseCost: number; status: string }>(fixed)).purchaseCost).toBe(12345.5);
+    const after = await sale();
+    expect(after?.cost).toBe(12345.5);
+    expect(after?.price).toBe(before?.price);
+    expect(
+      (await request(`/products/${p.id}`, 'PATCH', { sellingPrice: (before?.price ?? 0) + 1 })).status,
+    ).toBe(422);
+    // Sending the unchanged selling price along with a cost fix is fine.
+    expect(
+      (await request(`/products/${p.id}`, 'PATCH', { purchaseCost: 100, sellingPrice: before?.price })).status,
+    ).toBe(200);
+    expect((await sale())?.cost).toBe(100);
+  });
   it('excludes unavailable stock, permits availability edits and protects reserved and sold statuses', async () => {
     const p = await product(),
       c = await customer();

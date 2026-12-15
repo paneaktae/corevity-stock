@@ -807,19 +807,40 @@ app.patch('/api/products/:id', async (c) => {
       422,
       'Use Reserve, Release reservation, or Mark sold to change status.',
     );
+  // The selling price of sold equipment stays as sale history; the purchase
+  // cost can still be corrected (and is copied to the sale record below).
   if (
     p.status === 'SOLD' &&
-    ((data.purchaseCost !== undefined &&
-      data.purchaseCost !== p.purchaseCost) ||
-      (data.sellingPrice !== undefined && data.sellingPrice !== p.sellingPrice))
+    data.sellingPrice !== undefined &&
+    data.sellingPrice !== p.sellingPrice
   )
     fail(422, 'Prices on sold equipment are retained as sale history.');
   if (data.sku === '') fail(422, 'SKU cannot be empty.');
+  const soldCostChanged =
+    p.status === 'SOLD' &&
+    data.purchaseCost !== undefined &&
+    data.purchaseCost !== p.purchaseCost;
   await db(c).batch([
     db(c)
       .update(s.products)
       .set({ ...dbData, updatedAt: now() })
       .where(eq(s.products.id, p.id)),
+    ...(soldCostChanged
+      ? [
+          // Sales and profit reports read the cost saved on the sale record.
+          db(c)
+            .update(s.productSales)
+            .set({ purchaseCost: data.purchaseCost })
+            .where(eq(s.productSales.productId, p.id)),
+          activity(
+            c,
+            'product',
+            p.id,
+            'sold_cost_updated',
+            `Purchase cost of sold equipment changed from ${p.purchaseCost} to ${data.purchaseCost}`,
+          ),
+        ]
+      : []),
     activity(c, 'product', p.id, 'updated', 'Equipment details updated'),
   ]);
   return c.json(await getProduct(c, p.id));
