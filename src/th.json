@@ -1255,6 +1255,7 @@
   "Product profit uses each line price, before invoice discounts and charges. Allocated expenses come from Finance (repairs, transport, etc.).": "กำไรรายสินค้าคิดจากราคาขายแต่ละรายการ ก่อนหักส่วนลดท้ายบิลและไม่รวมค่าบริการ ค่าใช้จ่ายปันส่วนมาจากหน้าการเงิน (ค่าซ่อม ค่าขนส่ง ฯลฯ)",
   "Choose a valid date range.": "เลือกช่วงวันที่ให้ถูกต้อง",
   "Sales amount": "ยอดขาย",
+  "Sales adjustments (add / deduct)": "รายการบวก / หัก จากยอดขาย",
   "Notifications": "การแจ้งเตือน",
   "unread": "รายการที่ยังไม่ได้อ่าน",
   "Mark all as read": "อ่านทั้งหมดแล้ว",

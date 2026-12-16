@@ -173,7 +173,7 @@ export function CommissionPage() {
           </div>
           <button type="button" onClick={() => change({ lines: [...draft.lines, { name: '', sku: '', sale: 0, cost: 0 }] })}><Plus size={16} />{t('Add line')}</button>
         </section>
-        <section className="panel quotation-section"><h2>{t('Sales amount')}</h2><div className="form-grid">
+        <section className="panel quotation-section"><h2>{t('Sales adjustments (add / deduct)')}</h2><div className="form-grid">
           {figure('Delivery, installation and other charges', 'charges')}
           {figure('Special discount', 'discount')}
           {figure('VAT included in prices', 'vatIncluded')}
