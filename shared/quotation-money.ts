@@ -78,12 +78,9 @@ export function calculateQuotationTotals(input: TotalsInput): Totals {
     input.vatEnabled && input.taxMode === 'INCLUSIVE'
       ? beforeTaxMinor
       : safe(beforeTaxMinor + vatMinor);
-  // Withholding tax applies to the service charges (delivery and installation), excluding VAT.
-  const serviceMinor = input.deliveryFeeMinor + input.installationFeeMinor;
-  const whtBaseMinor =
-    input.vatEnabled && input.taxMode === 'INCLUSIVE'
-      ? serviceMinor - Math.round((serviceMinor * input.vatRateBps) / (10000 + input.vatRateBps))
-      : serviceMinor;
+  // Withholding tax applies to the delivery and installation fees as entered;
+  // VAT is not taken out of them, even when prices include VAT.
+  const whtBaseMinor = input.deliveryFeeMinor + input.installationFeeMinor;
   const whtMinor = input.whtEnabled
     ? Math.round((whtBaseMinor * (input.whtRateBps ?? WHT_RATE_BPS)) / 10000)
     : 0;

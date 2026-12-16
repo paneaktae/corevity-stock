@@ -47,16 +47,15 @@ describe('withholding tax', () => {
     expect(totals.whtMinor).toBe(0);
     expect(totals.netPayableMinor).toBe(totals.grandTotalMinor);
   });
-  it('takes 3% of delivery and installation only, before VAT', () => {
+  it('takes 3% of delivery and installation only', () => {
     const totals = calculateQuotationTotals({ ...base, vatEnabled: true, taxMode: 'EXCLUSIVE', whtEnabled: true });
     expect(totals.grandTotalMinor).toBe(144450);
     expect(totals.whtMinor).toBe(900);
     expect(totals.netPayableMinor).toBe(143550);
   });
-  it('removes the VAT contained in the fees when prices include VAT', () => {
+  it('takes 3% of the fees as entered when prices include VAT', () => {
     const totals = calculateQuotationTotals({ ...base, vatEnabled: true, taxMode: 'INCLUSIVE', whtEnabled: true });
-    // 30000 includes 1963 VAT, so the base is 28037 and 3% of it is 841.
-    expect(totals.whtMinor).toBe(841);
+    expect(totals.whtMinor).toBe(900);
   });
   it('withholds nothing when there is no delivery or installation fee', () => {
     const totals = calculateQuotationTotals({ ...base, deliveryFeeMinor: 0, installationFeeMinor: 0, vatEnabled: false, taxMode: 'EXCLUSIVE', whtEnabled: true });
