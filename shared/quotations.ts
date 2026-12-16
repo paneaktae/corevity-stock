@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { documentWarranty, type DocumentWarranty } from './warranty';
 import { money } from './schemas';
 import type { QuotationInvoiceLink } from './invoices';
 
@@ -51,6 +52,8 @@ export const quotationInput = z
     bankAccountId: z.string().min(1).nullable().default(null),
     /** Withholding tax (3% of the amount before VAT) deducted from what the customer pays. */
     whtEnabled: z.boolean().default(false),
+    /** Copy of the chosen warranty set; null = none. */
+    warranty: documentWarranty.nullable().default(null),
     notes: z.string().trim().max(5000).default(''),
   })
   .strict()
@@ -166,6 +169,7 @@ export type Quotation = {
   warrantyTermsEn: string;
   showBankAccount: boolean;
   bankAccountId: string | null;
+  warranty: DocumentWarranty | null;
   whtEnabled: boolean;
   /** Percent (3). */
   whtRate: number;

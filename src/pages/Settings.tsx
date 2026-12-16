@@ -5,6 +5,7 @@ import { QuotationSettingsPanel } from '../components/QuotationSettingsPanel';
 import { LineSettings } from '../components/LineSettings';
 import { AccountAccessSettings } from '../components/AccountAccessSettings';
 import { BankAccountsManager } from '../components/BankAccountsManager';
+import { WarrantySetsManager } from '../components/WarrantySetsManager';
 import { t } from '../i18n';
 import { useEffect, useState } from 'react';
 import {
@@ -16,6 +17,7 @@ import {
   Sparkles,
   FileText,
   Landmark,
+  ShieldCheck,
 } from 'lucide-react';
 import type { Settings } from '../../shared/schemas';
 import { api, useData } from '../lib';
@@ -29,7 +31,7 @@ export function SettingsPage() {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<
-    'sales' | 'products' | 'line' | 'quotation' | 'bank' | 'integrations' | 'other'
+    'sales' | 'products' | 'line' | 'quotation' | 'bank' | 'warranty' | 'integrations' | 'other'
   >(() => new URLSearchParams(window.location.search).get('tab') === 'integrations' ? 'integrations' : 'sales');
   useEffect(() => {
     if (data) setConditions(data.conditions.join('\n'));
@@ -60,6 +62,7 @@ export function SettingsPage() {
             ['line', 'LINE alerts', BellRing],
             ['quotation', 'Quotations', FileText],
             ['bank', 'Bank accounts', Landmark],
+            ['warranty', 'Warranty', ShieldCheck],
             ['integrations', 'Integrations', PlugZap],
             ['other', 'Other', MoreHorizontal],
           ] as const
@@ -98,6 +101,16 @@ export function SettingsPage() {
           className="settings-panel"
         >
           <BankAccountsManager />
+        </section>
+      )}
+      {tab === 'warranty' && (
+        <section
+          id="settings-panel-warranty"
+          role="tabpanel"
+          aria-labelledby="settings-tab-warranty"
+          className="settings-panel"
+        >
+          <WarrantySetsManager />
         </section>
       )}
       {tab === 'products' && (

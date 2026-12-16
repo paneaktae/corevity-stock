@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { documentWarranty, type DocumentWarranty } from './warranty';
 import { money } from './schemas';
 import type {
   QuotationCompanySnapshot,
@@ -51,6 +52,7 @@ export const invoiceUpdateInput = z
     taxMode: z.enum(['EXCLUSIVE', 'INCLUSIVE']),
     depositAmount: money,
     whtEnabled: z.boolean().default(false),
+    warranty: documentWarranty.nullable().default(null),
     /** Account to print; null = the default account. */
     bankAccountId: z.string().min(1).nullable().default(null),
     paymentTerms: z.string().trim().max(2000).default(''),
@@ -124,6 +126,7 @@ export type Invoice = {
   beforeTax: number;
   depositAmount: number;
   whtEnabled: boolean;
+  warranty: DocumentWarranty | null;
   /** Percent (3). */
   whtRate: number;
   whtAmount: number;

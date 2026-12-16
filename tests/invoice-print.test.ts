@@ -17,7 +17,7 @@ const doc = {
   salesContactName: 'Sales',
   items: [{ id: 'i1', productName: 'Hammer Strength Plate Loaded', specification: 'DY Row', sku: 'SKU-1', description: '', productStatus: 'RESERVED', quantity: 1, unitPrice: 1000, discount: 0, lineTotal: 1000 }],
   subtotal: 1000, discount: 0, deliveryFee: 0, installationFee: 0, otherCharges: 0,
-  vatEnabled: false, vatRate: 7, vatAmount: 0, grandTotal: 1000, beforeTax: 1000, whtEnabled: false, whtRate: 3, whtAmount: 0, netPayable: 1000,
+  vatEnabled: false, vatRate: 7, vatAmount: 0, grandTotal: 1000, beforeTax: 1000, whtEnabled: false, whtRate: 3, whtAmount: 0, netPayable: 1000, warranty: null,
   paymentTerms: '', deliveryTerms: '', warrantyTerms: '', notes: '',
   paymentTermsEn: '', deliveryTermsEn: '', warrantyTermsEn: '',
 } satisfies PrintableDocument;
@@ -55,10 +55,10 @@ describe('invoice print layout', () => {
     expect(plain).not.toContain('Withholding tax');
     const withWht = { ...doc, whtEnabled: true, whtRate: 3, whtAmount: 30, netPayable: 970 };
     const html = quotationPrintHtml(withWht, {}, fonts, 'en', (v) => translate(v, 'en'));
-    expect(html).toContain('Withholding tax (3%)');
+    expect(html).toContain('Withholding tax (3% of delivery and installation)');
     expect(html).toMatch(/-THB\s30\.00/);
     expect(html).toContain('Net payable');
-    expect(quotationPrintHtml(withWht, {}, fonts, 'th', (v) => translate(v, 'th'))).toContain('หัก ณ ที่จ่าย (3%)');
+    expect(quotationPrintHtml(withWht, {}, fonts, 'th', (v) => translate(v, 'th'))).toContain('หัก ณ ที่จ่าย (3% ของค่าจัดส่งและติดตั้ง)');
   });
 
   it('prints the bank account on a quotation only when asked, and labels the discount Special discount', () => {
@@ -151,5 +151,17 @@ describe('invoice print layout', () => {
     expect(plain.match(/50% deposit/g)).toHaveLength(1);
     const invoice = quotationPrintHtml(withTerms, {}, fonts, 'th', (v) => v, { title: 'Invoice', englishTitle: 'INVOICE', secondDateLabel: 'Due date', showBankAccount: true });
     expect(invoice.indexOf('123-4-56789-0')).toBeLessThan(invoice.indexOf('มัดจำ 50%'));
+  });
+
+  it('prints warranty items with their periods in the document language', () => {
+    const fonts = { latinRegular: '', latinBold: '', thaiRegular: '', thaiBold: '' };
+    const covered = { ...doc, warranty: { name: 'ลู่วิ่ง', exclusions: [{ text: 'การใช้งานผิดวิธี', textEn: 'Improper use' }], items: [{ name: 'โครงสร้างหลัก', duration: '1 ปี', nameEn: 'Main frame', durationEn: '1 year' }, { name: 'มอเตอร์', duration: '6 เดือน', nameEn: '', durationEn: '' }] } };
+    const english = quotationPrintHtml(covered, {}, fonts, 'en', (v) => v);
+    expect(english).toContain('<tr><td>Main frame</td><td>1 year</td></tr>');
+    expect(english).toContain('<li>Improper use</li>');
+    expect(english).toContain('The company is not liable for damage caused by');
+    expect(english).toContain('<tr><td>มอเตอร์</td><td>6 เดือน</td></tr>');
+    expect(quotationPrintHtml(covered, {}, fonts, 'th', (v) => v)).toContain('<tr><td>โครงสร้างหลัก</td><td>1 ปี</td></tr>');
+    expect(quotationPrintHtml(doc, {}, fonts, 'th', (v) => v)).not.toContain('class="warranty-list"');
   });
 });

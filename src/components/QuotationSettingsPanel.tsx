@@ -38,7 +38,6 @@ const empty: CompanyProfile = {
 const bilingualTerms = [
   ['paymentTerms', 'paymentTermsEn', 'Default payment terms'],
   ['deliveryTerms', 'deliveryTermsEn', 'Default delivery terms'],
-  ['warrantyTerms', 'warrantyTermsEn', 'Default warranty terms'],
 ] as const;
 
 export function QuotationSettingsPanel() {

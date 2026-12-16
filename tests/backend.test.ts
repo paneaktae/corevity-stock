@@ -3721,24 +3721,24 @@ describe('bank accounts', () => {
   it('carries withholding tax from a quotation to its invoice and reduces the balance due', async () => {
     const buyer = await customer();
     const item = await product('Wht Quote');
-    const withTax = await quote(buyer.id, item.id, { vatEnabled: true, vatRate: 7, whtEnabled: true });
-    expect(withTax.grandTotal).toBe(1070);
+    const withTax = await quote(buyer.id, item.id, { vatEnabled: true, vatRate: 7, whtEnabled: true, deliveryFee: 600, installationFee: 400 });
+    expect(withTax.grandTotal).toBe(2140);
     expect(withTax.whtEnabled).toBe(true);
     expect(withTax.whtRate).toBe(3);
     expect(withTax.whtAmount).toBe(30);
-    expect(withTax.netPayable).toBe(1040);
-    const plain = await quote(buyer.id, item.id, { vatEnabled: true, vatRate: 7 });
+    expect(withTax.netPayable).toBe(2110);
+    const plain = await quote(buyer.id, item.id, { vatEnabled: true, vatRate: 7, deliveryFee: 600, installationFee: 400 });
     expect(plain.whtEnabled).toBe(false);
     expect(plain.whtAmount).toBe(0);
-    expect(plain.netPayable).toBe(1070);
+    expect(plain.netPayable).toBe(2140);
     const invoice = await json<Invoice>(await request('/invoices', 'POST', { quotationId: withTax.id }));
     expect(invoice.whtAmount).toBe(30);
-    expect(invoice.netPayable).toBe(1040);
+    expect(invoice.netPayable).toBe(2110);
     expect((await request(`/invoices/${invoice.id}/status`, 'POST', { status: 'ISSUED' })).status).toBe(200);
     const listed = await json<{ id: string; total: number; balanceDue: number }[]>(await request('/invoices'));
     const row = listed.find((entry) => entry.id === invoice.id);
-    expect(row?.total).toBe(1070);
-    expect(row?.balanceDue).toBe(1040);
+    expect(row?.total).toBe(2140);
+    expect(row?.balanceDue).toBe(2110);
   });
 
   it('lets a draft invoice turn withholding tax on and off', async () => {
@@ -3751,18 +3751,18 @@ describe('bank accounts', () => {
       issueDate: invoice.issueDate,
       dueDate: invoice.dueDate,
       items: invoice.items.map((line) => ({ id: line.id, displayName: line.productName, description: line.description, quantity: line.quantity, unitPrice: line.unitPrice, discount: line.discount })),
-      discount: 0, deliveryFee: 0, installationFee: 0, otherCharges: 0,
+      discount: 0, deliveryFee: 1000, installationFee: 0, otherCharges: 0,
       vatEnabled: false, vatRate: 7, taxMode: 'EXCLUSIVE', depositAmount: 0,
       paymentTerms: '', paymentTermsEn: '', warrantyTerms: '', warrantyTermsEn: '', notes: '',
       whtEnabled,
     });
     const on = await json<Invoice>(await request(`/invoices/${invoice.id}`, 'PATCH', payload(true)));
     expect(on.whtAmount).toBe(30);
-    expect(on.netPayable).toBe(970);
+    expect(on.netPayable).toBe(1970);
     const off = await json<Invoice>(await request(`/invoices/${invoice.id}`, 'PATCH', payload(false)));
     expect(off.whtEnabled).toBe(false);
     expect(off.whtAmount).toBe(0);
-    expect(off.netPayable).toBe(1000);
+    expect(off.netPayable).toBe(2000);
   });
 
   it('stores a SWIFT code in capitals and shows it on documents', async () => {
@@ -3941,5 +3941,40 @@ describe('commission waiting days', () => {
     expect(commissionState({ ...note, deliveredDate: '2026-11-20' }, '2026-12-16').daysWaiting).toBe(15);
     expect(commissionState({ ...note, deliveredDate: null }, '2026-12-16').status).toBe('WAITING_DELIVERY');
     expect(commissionState({ ...note, commission: 0 }, '2026-12-16').status).toBe('NONE');
+  });
+});
+
+describe('warranty sets', () => {
+  const items = [{ name: 'โครงสร้างหลัก', duration: '1 ปี' }, { name: 'มอเตอร์', duration: '6 เดือน' }];
+  type Set = { id: string; name: string; isDefault: boolean; items: { name: string; duration: string }[] };
+
+  it('keeps one default set, and documents keep their own copy', async () => {
+    const first = await json<Set>(await request('/warranty-sets', 'POST', { name: 'ลู่วิ่ง', items, isDefault: true }));
+    const second = await json<Set>(await request('/warranty-sets', 'POST', { name: 'ทั่วไป', items: [items[0]], isDefault: true }));
+    let list = await json<Set[]>(await request('/warranty-sets'));
+    expect(list.filter((set) => set.isDefault).map((set) => set.id)).toEqual([second.id]);
+    expect(list.find((set) => set.id === first.id)?.items.map((item) => item.duration)).toEqual(['1 ปี', '6 เดือน']);
+    expect((await request('/warranty-sets', 'POST', { name: 'Empty', items: [] })).status).toBe(422);
+    expect((await request('/warranty-sets', 'POST', { name: 'Blank', items: [{ name: 'x', duration: '' }] })).status).toBe(422);
+    expect((await request('/warranty-sets/missing', 'PATCH', { name: 'x', items })).status).toBe(404);
+
+    const buyer = await customer();
+    const item = await product('Warranty Quote');
+    const response = await request('/quotations', 'POST', {
+      customerId: buyer.id, issueDate: '2026-12-16', validUntil: '2027-01-16', currency: 'THB',
+      items: [{ productId: item.id, imageId: null, displayName: 'W', description: '', quantity: 1, unitPrice: 10, discount: 0 }],
+      discount: 0, deliveryFee: 0, installationFee: 0, otherCharges: 0, vatEnabled: false, vatRate: 7, taxMode: 'EXCLUSIVE',
+      paymentTerms: '', deliveryTerms: '', warrantyTerms: '', notes: '', warranty: { name: first.name, items, exclusions: [{ text: 'การใช้งานผิดวิธี' }] },
+    });
+    expect(response.status).toBe(201);
+    const quote = await json<Quotation>(response);
+    expect(quote.warranty?.items).toHaveLength(2);
+    expect(quote.warranty?.exclusions).toEqual([{ text: 'การใช้งานผิดวิธี', textEn: '' }]);
+    // Deleting the set leaves the quotation and its invoice unchanged.
+    expect((await request(`/warranty-sets/${first.id}`, 'DELETE')).status).toBe(200);
+    const invoice = await json<Invoice>(await request('/invoices', 'POST', { quotationId: quote.id }));
+    expect(invoice.warranty).toEqual(quote.warranty);
+    list = await json<Set[]>(await request('/warranty-sets'));
+    expect(list.map((set) => set.id)).not.toContain(first.id);
   });
 });

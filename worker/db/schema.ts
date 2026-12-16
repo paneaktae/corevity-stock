@@ -203,6 +203,7 @@ export const quotations = sqliteTable('quotations', {
   whtEnabled: integer('wht_enabled', { mode: 'boolean' }).notNull().default(false),
   whtRateBps: integer('wht_rate_bps').notNull().default(300),
   whtMinor: integer('wht_minor').notNull().default(0),
+  warranty: text('warranty').notNull().default(''),
   notes: text('notes').notNull(),
   createdBy: text('created_by').notNull(),
   ...timestamps,
@@ -274,6 +275,7 @@ export const invoices = sqliteTable('invoices', {
   whtEnabled: integer('wht_enabled', { mode: 'boolean' }).notNull().default(false),
   whtRateBps: integer('wht_rate_bps').notNull().default(300),
   whtMinor: integer('wht_minor').notNull().default(0),
+  warranty: text('warranty').notNull().default(''),
   notes: text('notes').notNull(),
   createdBy: text('created_by').notNull(),
   ...timestamps,
@@ -565,6 +567,15 @@ export const bankAccounts = sqliteTable('bank_accounts', {
   swiftCode: text('swift_code').notNull().default(''),
   isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+  ...timestamps,
+});
+export const warrantySets = sqliteTable('warranty_sets', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  items: text('items').notNull(),
+  exclusions: text('exclusions').notNull().default('[]'),
+  isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
   sortOrder: integer('sort_order').notNull().default(0),
   ...timestamps,
 });

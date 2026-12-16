@@ -14,7 +14,7 @@ export type LineInput = {
   unitPriceMinor: number;
   discountMinor: number;
 };
-/** Withholding tax rate taken from the amount before VAT (3%). */
+/** Withholding tax rate (3%), taken from the delivery and installation fees only. */
 export const WHT_RATE_BPS = 300;
 
 export type TotalsInput = {
@@ -78,9 +78,12 @@ export function calculateQuotationTotals(input: TotalsInput): Totals {
     input.vatEnabled && input.taxMode === 'INCLUSIVE'
       ? beforeTaxMinor
       : safe(beforeTaxMinor + vatMinor);
-  // Withholding tax is taken from the amount excluding VAT.
+  // Withholding tax applies to the service charges (delivery and installation), excluding VAT.
+  const serviceMinor = input.deliveryFeeMinor + input.installationFeeMinor;
   const whtBaseMinor =
-    input.vatEnabled && input.taxMode === 'INCLUSIVE' ? beforeTaxMinor - vatMinor : beforeTaxMinor;
+    input.vatEnabled && input.taxMode === 'INCLUSIVE'
+      ? serviceMinor - Math.round((serviceMinor * input.vatRateBps) / (10000 + input.vatRateBps))
+      : serviceMinor;
   const whtMinor = input.whtEnabled
     ? Math.round((whtBaseMinor * (input.whtRateBps ?? WHT_RATE_BPS)) / 10000)
     : 0;
