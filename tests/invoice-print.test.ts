@@ -164,4 +164,12 @@ describe('invoice print layout', () => {
     expect(quotationPrintHtml(covered, {}, fonts, 'th', (v) => v)).toContain('<tr><td>โครงสร้างหลัก</td><td>1 ปี</td></tr>');
     expect(quotationPrintHtml(doc, {}, fonts, 'th', (v) => v)).not.toContain('class="warranty-list"');
   });
+
+  it('drops the old free-text warranty once a warranty set is chosen', () => {
+    const fonts = { latinRegular: '', latinBold: '', thaiRegular: '', thaiBold: '' };
+    const old = { ...doc, warrantyTerms: 'ข้อความรับประกันเดิม' };
+    expect(quotationPrintHtml(old, {}, fonts, 'th', (v) => v)).toContain('ข้อความรับประกันเดิม');
+    const withSet = { ...old, warranty: { name: 'ชุดใหม่', exclusions: [], items: [{ name: 'มอเตอร์', duration: '6 เดือน', nameEn: '', durationEn: '' }] } };
+    expect(quotationPrintHtml(withSet, {}, fonts, 'th', (v) => v)).not.toContain('ข้อความรับประกันเดิม');
+  });
 });

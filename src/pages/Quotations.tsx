@@ -96,10 +96,11 @@ function draftFromQuote(quote: Quotation): DraftForm {
     taxMode: quote.taxMode,
     paymentTerms: quote.paymentTerms,
     deliveryTerms: quote.deliveryTerms,
-    warrantyTerms: quote.warrantyTerms,
+    // Warranty now comes from a warranty set; saving a draft drops the old free text.
+    warrantyTerms: '',
     paymentTermsEn: quote.paymentTermsEn,
     deliveryTermsEn: quote.deliveryTermsEn,
-    warrantyTermsEn: quote.warrantyTermsEn,
+    warrantyTermsEn: '',
     showBankAccount: quote.showBankAccount,
     warranty: quote.warranty,
     bankAccountId: quote.bankAccountId,
@@ -218,10 +219,8 @@ export function QuotationForm() {
       const blank=blankForm(company.defaultVatRate,queryParams);
       blank.paymentTerms=company.paymentTerms;
       blank.deliveryTerms=company.deliveryTerms;
-      blank.warrantyTerms=company.warrantyTerms;
       blank.paymentTermsEn=company.paymentTermsEn??'';
       blank.deliveryTermsEn=company.deliveryTermsEn??'';
-      blank.warrantyTermsEn=company.warrantyTermsEn??'';
       const productId=queryParams.get('productId');
       if(productId){api<ProductDetail>(`/products/${productId}`).then(({product,images})=>setForm((current)=>({...blank,warranty:current.warranty,items:[{productId:product.id,imageId:images.find((photo)=>photo.isPrimary)?.id??images[0]?.id??null,displayName:quotationItemTitle(`${product.brand} ${product.model}`,product.targetBodyPart??''),description:'',quantity:1,unitPrice:String(product.sellingPrice),discount:''}]}))).catch(()=>setForm((current)=>({...blank,warranty:current.warranty})))}
       else setForm((current)=>({...blank,warranty:current.warranty}));
@@ -281,7 +280,7 @@ export function QuotationForm() {
           <Field label={t('Tax calculation')}><select value={form.taxMode} onChange={(e)=>setForm({...form,taxMode:e.target.value as 'EXCLUSIVE'|'INCLUSIVE'})}><option value="EXCLUSIVE">{t('Tax exclusive')}</option><option value="INCLUSIVE">{t('Tax inclusive')}</option></select></Field>
         </div><label className="quotation-check"><input type="checkbox" checked={form.vatEnabled} onChange={(e)=>setForm({...form,vatEnabled:e.target.checked})}/>{t('Apply VAT')}</label><label className="quotation-check"><input type="checkbox" checked={form.whtEnabled} onChange={(e)=>setForm({...form,whtEnabled:e.target.checked})}/>{t('Withholding tax 3% (delivery and installation only)')}</label></section>
         <section className="panel quotation-section"><h2>{t('Terms and notes')}</h2><p className="muted">{t('Write each term in Thai and English. Thai documents print the Thai text, English documents the English text.')}</p>
-          {([['paymentTerms','paymentTermsEn','Payment terms'],['deliveryTerms','deliveryTermsEn','Delivery terms'],['warrantyTerms','warrantyTermsEn','Warranty terms']] as const).map(([thKey,enKey,label])=><BilingualTermField key={thKey} label={label} thai={form[thKey]} english={form[enKey]} onThai={(value)=>setForm({...form,[thKey]:value})} onEnglish={(value)=>setForm({...form,[enKey]:value})}/>)}
+          {([['paymentTerms','paymentTermsEn','Payment terms'],['deliveryTerms','deliveryTermsEn','Delivery terms']] as const).map(([thKey,enKey,label])=><BilingualTermField key={thKey} label={label} thai={form[thKey]} english={form[enKey]} onThai={(value)=>setForm({...form,[thKey]:value})} onEnglish={(value)=>setForm({...form,[enKey]:value})}/>)}
         <WarrantyPicker value={form.warranty} useDefault={!quoteId} onChange={(warranty)=>setForm((current)=>({...current,warranty}))}/>
         <Field label={t('Additional notes')}><textarea rows={3} value={form.notes} onChange={(e)=>setForm({...form,notes:e.target.value})}/></Field>
         <label className="quotation-check"><input type="checkbox" checked={form.showBankAccount} onChange={(e)=>setForm({...form,showBankAccount:e.target.checked})}/>{t('Show bank account name and number on this quotation')}</label>{form.showBankAccount&&<BankAccountSelect value={form.bankAccountId} onChange={(accountId)=>setForm({...form,bankAccountId:accountId})}/>}</section>

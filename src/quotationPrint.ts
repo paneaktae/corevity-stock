@@ -170,7 +170,8 @@ export function quotationPrintHtml(
     bankBlock || paymentTerms.trim()
       ? `<section class="payment-info"><h3>${escape(t('Payment information'))}</h3>${bankBlock}${paymentTerms.trim() ? `<div class="payment-terms"><strong>${escape(t('Payment terms'))}</strong><p>${escape(paymentTerms)}</p></div>` : ''}</section>`
       : '';
-  const warrantyNote = termFor(quote.warrantyTerms, quote.warrantyTermsEn, language);
+  // Old free-text warranty shows only on documents issued before warranty sets.
+  const warrantyNote = quote.warranty ? '' : termFor(quote.warrantyTerms, quote.warrantyTermsEn, language);
   const warrantyRows = (quote.warranty?.items ?? [])
     .map((item) => {
       const text = warrantyText(item, language);

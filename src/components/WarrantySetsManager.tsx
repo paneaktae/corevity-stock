@@ -3,13 +3,12 @@ import { CheckCircle2, Plus, Trash2, X } from 'lucide-react';
 import { api, useData } from '../lib';
 import { t } from '../i18n';
 import { ErrorBox, Field, Loading } from './ui';
-import { BilingualTermField } from './BilingualTerms';
 import { warrantyExclusionHeading, type WarrantyExclusion, type WarrantyItem, type WarrantySet, type WarrantySetInput } from '../../shared/warranty';
 
 const emptyItem: WarrantyItem = { name: '', duration: '', nameEn: '', durationEn: '' };
 const emptyExclusion: WarrantyExclusion = { text: '', textEn: '' };
 
-/** Settings tab: reusable warranty sets and the default warranty conditions text. */
+/** Settings tab: reusable warranty sets. */
 export function WarrantySetsManager() {
   const { data, error: loadError, reload } = useData<WarrantySet[]>('/warranty-sets');
   const [editing, setEditing] = useState<{ id: string | null; form: WarrantySetInput } | null>(null);
@@ -167,45 +166,6 @@ export function WarrantySetsManager() {
           </dialog>
         )}
       </section>
-      <WarrantyConditions />
     </>
-  );
-}
-
-/** The free text printed under the warranty items on new quotations. */
-function WarrantyConditions() {
-  type Settings = Record<string, unknown> & { warrantyTerms: string; warrantyTermsEn: string; hasLogo: boolean };
-  const { data } = useData<Settings>('/quotation-settings');
-  const [form, setForm] = useState<{ thai: string; english: string } | null>(null);
-  const [message, setMessage] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  if (!data) return null;
-  const draft = form ?? { thai: data.warrantyTerms, english: data.warrantyTermsEn };
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError('');
-    setMessage('');
-    try {
-      // Read again so that other quotation settings saved meanwhile are not overwritten.
-      const { hasLogo: _hasLogo, ...values } = await api<Settings>('/quotation-settings');
-      await api('/quotation-settings', { method: 'PATCH', body: JSON.stringify({ ...values, warrantyTerms: draft.thai, warrantyTermsEn: draft.english }) });
-      setMessage(t('Saved.'));
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <form className="panel warranty-conditions" onSubmit={(e) => void save(e)}>
-      <h2>{t('Additional warranty conditions')}</h2>
-      <p className="muted">{t('Optional text printed under the warranty items, used on new quotations.')}</p>
-      <BilingualTermField label="Warranty terms" thai={draft.thai} english={draft.english} onThai={(thai) => setForm({ ...draft, thai })} onEnglish={(english) => setForm({ ...draft, english })} />
-      {error && <ErrorBox message={error} />}
-      {message && <p className="success-note">{message}</p>}
-      <button className="primary" disabled={busy}>{busy ? t('Saving…') : t('Save')}</button>
-    </form>
   );
 }

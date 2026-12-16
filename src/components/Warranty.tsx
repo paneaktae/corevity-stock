@@ -73,7 +73,8 @@ export function WarrantyPicker({
 
 /** Warranty card on quotation and invoice pages. */
 export function WarrantyInfo({ warranty, terms }: { warranty: DocumentWarranty | null; terms: { thai: string; english: string } }) {
-  const hasTerms = !!(terms.thai.trim() || terms.english.trim());
+  // Old free-text warranty shows only on documents issued before warranty sets.
+  const hasTerms = !warranty && !!(terms.thai.trim() || terms.english.trim());
   if (!warranty && !hasTerms) return null;
   return (
     <section className="payment-card warranty-card" aria-label={t('Warranty')}>

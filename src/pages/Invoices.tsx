@@ -428,8 +428,9 @@ function draftFromInvoice(invoice: Invoice): DraftForm {
     bankAccountId: invoice.bankAccountId,
     paymentTerms: invoice.paymentTerms,
     paymentTermsEn: invoice.paymentTermsEn,
-    warrantyTerms: invoice.warrantyTerms,
-    warrantyTermsEn: invoice.warrantyTermsEn,
+    // Warranty now comes from a warranty set; saving a draft drops the old free text.
+    warrantyTerms: '',
+    warrantyTermsEn: '',
     notes: invoice.notes,
   };
 }
@@ -517,7 +518,7 @@ export function InvoiceForm() {
           <Field label={t('Tax calculation')}><select value={draft.taxMode} onChange={(e) => setForm({ ...draft, taxMode: e.target.value as 'EXCLUSIVE' | 'INCLUSIVE' })}><option value="EXCLUSIVE">{t('Tax exclusive')}</option><option value="INCLUSIVE">{t('Tax inclusive')}</option></select></Field>
         </div><label className="quotation-check"><input type="checkbox" checked={draft.vatEnabled} onChange={(e) => setForm({ ...draft, vatEnabled: e.target.checked })} />{t('Apply VAT')}</label><label className="quotation-check"><input type="checkbox" checked={draft.whtEnabled} onChange={(e) => setForm({ ...draft, whtEnabled: e.target.checked })} />{t('Withholding tax 3% (delivery and installation only)')}</label></section>
         <section className="panel quotation-section"><h2>{t('Terms and notes')}</h2><p className="muted">{t('Write each term in Thai and English. Thai documents print the Thai text, English documents the English text.')}</p>
-          {([['paymentTerms', 'paymentTermsEn', 'Payment terms'], ['warrantyTerms', 'warrantyTermsEn', 'Warranty terms']] as const).map(([thKey, enKey, label]) => <BilingualTermField key={thKey} label={label} thai={draft[thKey]} english={draft[enKey]} onThai={(value) => setForm({ ...draft, [thKey]: value })} onEnglish={(value) => setForm({ ...draft, [enKey]: value })} />)}
+          {([['paymentTerms', 'paymentTermsEn', 'Payment terms']] as const).map(([thKey, enKey, label]) => <BilingualTermField key={thKey} label={label} thai={draft[thKey]} english={draft[enKey]} onThai={(value) => setForm({ ...draft, [thKey]: value })} onEnglish={(value) => setForm({ ...draft, [enKey]: value })} />)}
         <WarrantyPicker value={draft.warranty} onChange={(warranty) => setForm({ ...draft, warranty })} />
         <BankAccountSelect value={draft.bankAccountId} onChange={(accountId) => setForm({ ...draft, bankAccountId: accountId })} />
         <Field label={t('Additional notes')}><textarea rows={3} value={draft.notes} onChange={(e) => setForm({ ...draft, notes: e.target.value })} /></Field></section>

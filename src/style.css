@@ -4642,7 +4642,6 @@ html[data-theme='dark'] .bank-account-list li.bank-account-default { background:
 .warranty-row { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 40px; gap: 6px; }
 .warranty-row-head { color: var(--muted-text); font-size: 12px; }
 .warranty-row input:nth-of-type(3) { grid-column: 1; }
-.warranty-conditions { display: grid; gap: 10px; margin-top: 16px; }
 .warranty-picker { display: grid; gap: 8px; margin: 8px 0; }
 /* Warranty card: pastel orange header over plain two-column rows. */
 .warranty-card h3 { border-bottom-color: #f3cfa8; background: #ffe3c7; color: #8a4a10; }
