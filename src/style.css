@@ -4516,3 +4516,8 @@ html[data-theme='dark'] .space-save.conflict, html[data-theme='dark'] .space-sav
 .bank-account-tag { display: inline-block; margin-right: 0.4rem; padding: 0 0.45rem; border-radius: 999px; background: var(--soft, #eee); font-size: 0.75rem; }
 .bank-account-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .bank-account-form { display: grid; gap: 0.75rem; margin-top: 0.5rem; }
+
+/* Commission note lines */
+.commission-lines { display: grid; gap: 0.75rem; margin-bottom: 0.75rem; }
+.commission-line { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 0.5rem; align-items: end; }
+@media (max-width: 700px) { .commission-line { grid-template-columns: 1fr 1fr; } .commission-line > :first-child { grid-column: 1 / -1; } }

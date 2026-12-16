@@ -3805,3 +3805,84 @@ describe('bank accounts', () => {
     expect((await request(`/invoices/${invoiceB.id}`, 'PATCH', { ...payload, bankAccountId: 'missing' })).status).toBe(422);
   });
 });
+
+describe('commission notes', () => {
+  type Note = {
+    id: string;
+    noteNumber: string;
+    invoiceId: string;
+    profit: number;
+    commission: number;
+    edited: boolean;
+    data: Record<string, unknown> & { lines: { sale: number; cost: number }[] };
+  };
+  async function paidInvoice() {
+    const buyer = await customer();
+    const item = await product('Commission Item');
+    const quoted = await request('/quotations', 'POST', {
+      customerId: buyer.id,
+      issueDate: '2026-12-16',
+      validUntil: '2027-01-16',
+      currency: 'THB',
+      items: [{ productId: item.id, imageId: null, displayName: 'Commission item', description: '', quantity: 1, unitPrice: 1000, discount: 0 }],
+      discount: 50,
+      deliveryFee: 200,
+      installationFee: 0,
+      otherCharges: 0,
+      vatEnabled: true,
+      vatRate: 7,
+      taxMode: 'EXCLUSIVE',
+      paymentTerms: '',
+      deliveryTerms: '',
+      warrantyTerms: '',
+      notes: '',
+    });
+    const quote = await json<Quotation>(quoted);
+    const invoice = await json<Invoice>(await request('/invoices', 'POST', { quotationId: quote.id }));
+    const status = (value: string) => request(`/invoices/${invoice.id}/status`, 'POST', { status: value });
+    expect((await status('ISSUED')).status).toBe(200);
+    const before = await json<Note[]>(await request('/commissions'));
+    expect(before.some((note) => note.invoiceId === invoice.id)).toBe(false);
+    expect((await status('PAYMENT_COMPLETE')).status).toBe(200);
+    return invoice;
+  }
+
+  it('creates one note per paid invoice with 15% of the profit, and reports the total', async () => {
+    const invoice = await paidInvoice();
+    const listed = await json<Note[]>(await request('/commissions'));
+    const mine = listed.filter((note) => note.invoiceId === invoice.id);
+    expect(mine).toHaveLength(1);
+    // Sale 1000 + 200 delivery - 50 discount = 1150 before VAT; cost 100.
+    expect(mine[0].profit).toBe(1050);
+    expect(mine[0].commission).toBe(157.5);
+    expect(mine[0].noteNumber).toMatch(/^COM-\d{4}-\d{4}$/);
+    const again = await json<Note[]>(await request('/commissions'));
+    expect(again.length).toBe(listed.length);
+    const report = await json<{ commission: { total: number; byInvoice: Record<string, number> } }>(
+      await request('/reports/sales?from=2000-01-01&to=2100-01-01'),
+    );
+    expect(report.commission.byInvoice[invoice.id]).toBe(157.5);
+    expect(report.commission.total).toBeGreaterThanOrEqual(157.5);
+  });
+
+  it('lets every figure be edited and recalculated from the invoice', async () => {
+    const invoice = await paidInvoice();
+    const id = (await json<Note[]>(await request('/commissions'))).find((note) => note.invoiceId === invoice.id)!.id;
+    const note = await json<Note>(await request(`/commissions/${id}`));
+    const edited = { ...note.data, lines: note.data.lines.map((line) => ({ ...line, cost: 500 })), transportCost: 100, repairCost: 50 };
+    const saved = await json<Note>(await request(`/commissions/${id}`, 'PATCH', edited));
+    expect(saved.profit).toBe(500);
+    expect(saved.commission).toBe(75);
+    expect(saved.edited).toBe(true);
+    const typed = await json<Note>(await request(`/commissions/${id}`, 'PATCH', { ...edited, profitOverride: 2000, commissionOverride: 123.45 }));
+    expect(typed.profit).toBe(2000);
+    expect(typed.commission).toBe(123.45);
+    const loss = await json<Note>(await request(`/commissions/${id}`, 'PATCH', { ...edited, transportCost: 5000 }));
+    expect(loss.profit).toBeLessThan(0);
+    expect(loss.commission).toBe(0);
+    expect((await request(`/commissions/${id}`, 'PATCH', { ...edited, repairCost: -1 })).status).toBe(422);
+    const reset = await json<Note>(await request(`/commissions/${id}/reset`, 'POST'));
+    expect(reset.profit).toBe(1050);
+    expect(reset.edited).toBe(false);
+  });
+});

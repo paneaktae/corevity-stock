@@ -8,6 +8,7 @@ import {
   type SoldLineRow,
 } from '../shared/sales-report';
 import { parse, todayBangkok } from './quotations';
+import { ensureCommissionNotes } from './commission';
 
 const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
 
@@ -32,6 +33,13 @@ reportRoutes.get('/sales', async (c) => {
   if (!validDate(from) || !validDate(to) || from > to)
     throw new HTTPException(422, { message: 'Choose a valid date range.' });
   const database = c.env.DB;
+  await ensureCommissionNotes(database);
+  const commissions = await database
+    .prepare(
+      `${PAID_IN_RANGE} SELECT c.invoice_id AS invoiceId, c.commission_minor AS commissionMinor FROM commission_notes c JOIN ranged r ON r.id=c.invoice_id`,
+    )
+    .bind(from, to)
+    .all<{ invoiceId: string; commissionMinor: number }>();
   const [invoices, lines, open] = await Promise.all([
     database
       .prepare(
@@ -112,5 +120,14 @@ reportRoutes.get('/sales', async (c) => {
     purchaseCost: row.purchase_cost,
     allocatedMinor: row.allocated_minor,
   }));
-  return c.json(buildSalesReport({ from, to }, paid, sold, open.results));
+  return c.json({
+    ...buildSalesReport({ from, to }, paid, sold, open.results),
+    commission: {
+      count: commissions.results.length,
+      total: commissions.results.reduce((sum, row) => sum + row.commissionMinor, 0) / 100,
+      byInvoice: Object.fromEntries(
+        commissions.results.map((row) => [row.invoiceId, row.commissionMinor / 100]),
+      ),
+    },
+  });
 });

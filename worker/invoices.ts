@@ -36,6 +36,7 @@ import {
   type CompanyRow,
 } from './quotations';
 import { attachmentMime } from './finance';
+import { ensureCommissionNotes } from './commission';
 import {
   assertBankAccountChoice,
   pinnedBankAccountId,
@@ -916,6 +917,10 @@ invoiceRoutes.post('/:id/status', async (c) => {
   }
   if (!results[0]?.meta.changes)
     fail(409, 'The invoice status changed. Refresh and try again.');
+  if (next === 'PAYMENT_COMPLETE') {
+    // The payment is already saved; a note that fails here is created when notes are next read.
+    await ensureCommissionNotes(database).catch((error) => console.error('commission_note', error));
+  }
   return c.json((await getInvoice(database, invoiceId)).invoice);
 });
 

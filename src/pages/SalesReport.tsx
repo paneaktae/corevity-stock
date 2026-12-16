@@ -59,7 +59,7 @@ function downloadCsv(fileName: string, header: string[], rows: (string | number)
 export function SalesReportPage() {
   const [preset, setPreset] = useState<Preset>('thisMonth');
   const [range, setRange] = useState(() => presetRange('thisMonth'));
-  const { data, error } = useData<SalesReport>(`/reports/sales?from=${range.from}&to=${range.to}`);
+  const { data, error } = useData<SalesReport & { commission: { count: number; total: number; byInvoice: Record<string, number> } }>(`/reports/sales?from=${range.from}&to=${range.to}`);
   const choosePreset = (next: Preset) => {
     setPreset(next);
     if (next !== 'custom') setRange(presetRange(next));
@@ -81,6 +81,7 @@ export function SalesReportPage() {
         <article className="panel finance-stat"><span>{t('Sales (before VAT)')}</span><strong>{money(data.summary.netRevenue)}</strong><small>{data.summary.invoiceCount} {t('invoices')} · {data.summary.itemCount} {t('items')}</small></article>
         <article className="panel finance-stat"><span>{t('Cost of products sold')}</span><strong>{money(data.summary.totalCost)}</strong><small>{t('Purchase cost')} {money(data.summary.purchaseCost)} · {t('Allocated expenses')} {money(data.summary.allocatedCost)}</small></article>
         <article className="panel finance-stat"><span>{t('Gross profit')}</span><strong className={profitClass(data.summary.grossProfit)}>{money(data.summary.grossProfit)}</strong><small>{t('Margin')} {percent(data.summary.marginPercent)}</small></article>
+        <article className="panel finance-stat"><span>{t('Total commission')}</span><strong>{money(data.commission.total)}</strong><small><Link className="text-link" to="/commissions">{data.commission.count} {t('Commission notes')}</Link></small></article>
         <article className="panel finance-stat"><span>{t('Products / charges')}</span><strong>{money(data.summary.productSales)}</strong><small>{t('Delivery, installation and other charges')} {money(data.summary.charges)}</small></article>
         <article className="panel finance-stat"><span>{t('VAT collected')}</span><strong>{money(data.summary.vat)}</strong><small>{t('Total incl. VAT')} {money(data.summary.grossTotal)}</small></article>
         <article className="panel finance-stat"><span>{t('Average per invoice')}</span><strong>{money(data.summary.averageInvoice)}</strong><small>{t('before VAT')}</small></article>
@@ -123,16 +124,17 @@ export function SalesReportPage() {
         <section className="panel report-section">
           <div className="section-heading"><h2>{t('Paid invoices')}</h2>
             <button type="button" onClick={() => downloadCsv(`sales-invoices_${suffix}.csv`,
-              ['Invoice', 'Quotation', 'Customer', 'Paid date', 'Items', 'Product sales', 'Charges', 'Sales before VAT', 'VAT', 'Total incl VAT', 'Purchase cost', 'Allocated expenses', 'Total cost', 'Gross profit', 'Margin %'],
-              data.invoices.map((r) => [r.invoiceNumber, r.quotationNumber, r.customerName, r.paidDate, r.itemCount, r.productSales, r.charges, r.netRevenue, r.vat, r.grossTotal, r.purchaseCost, r.allocatedCost, r.totalCost, r.grossProfit, r.marginPercent ?? '']))}><Download size={16} />CSV</button>
+              ['Invoice', 'Quotation', 'Customer', 'Paid date', 'Items', 'Product sales', 'Charges', 'Sales before VAT', 'VAT', 'Total incl VAT', 'Purchase cost', 'Allocated expenses', 'Total cost', 'Gross profit', 'Margin %', 'Commission'],
+              data.invoices.map((r) => [r.invoiceNumber, r.quotationNumber, r.customerName, r.paidDate, r.itemCount, r.productSales, r.charges, r.netRevenue, r.vat, r.grossTotal, r.purchaseCost, r.allocatedCost, r.totalCost, r.grossProfit, r.marginPercent ?? '', data.commission.byInvoice[r.id] ?? '']))}><Download size={16} />CSV</button>
           </div>
-          <div className="report-table-wrap"><table className="report-table"><thead><tr><th>{t('Invoice')}</th><th>{t('Customer')}</th><th>{t('Paid date')}</th><th className="num">{t('Sales (before VAT)')}</th><th className="num">{t('Cost')}</th><th className="num">{t('Profit')}</th><th className="num">{t('Margin')}</th></tr></thead>
+          <div className="report-table-wrap"><table className="report-table"><thead><tr><th>{t('Invoice')}</th><th>{t('Customer')}</th><th>{t('Paid date')}</th><th className="num">{t('Sales (before VAT)')}</th><th className="num">{t('Cost')}</th><th className="num">{t('Profit')}</th><th className="num">{t('Margin')}</th><th className="num">{t('Commission')}</th></tr></thead>
             <tbody>{data.invoices.map((r) => <tr key={r.id}>
               <td><Link className="text-link" to={`/invoices/${r.id}`}><strong>{r.invoiceNumber}</strong></Link><small className="report-sub">{r.quotationNumber}</small></td>
               <td>{r.customerName}</td><td>{shortDate(r.paidAt)}</td>
               <td className="num">{money(r.netRevenue)}{r.charges > 0 && <small className="report-sub">{t('incl. charges')} {money(r.charges)}</small>}</td>
               <td className="num">{money(r.totalCost)}{r.missingCostCount > 0 && <small className="report-sub report-loss">{r.missingCostCount} {t('missing cost')}</small>}</td>
               <td className={`num ${profitClass(r.grossProfit)}`}>{money(r.grossProfit)}</td><td className="num">{percent(r.marginPercent)}</td>
+              <td className="num">{r.id in data.commission.byInvoice ? money(data.commission.byInvoice[r.id]) : '—'}</td>
             </tr>)}</tbody>
           </table></div>
         </section>
