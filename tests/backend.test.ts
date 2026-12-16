@@ -9,6 +9,7 @@ import { digest } from '../worker/auth';
 import type { ChatMessage } from '../shared/schemas';
 import type { Quotation } from '../shared/quotations';
 import type { Invoice } from '../shared/invoices';
+import { commissionState } from '../shared/commission';
 let mf: Miniflare;
 let publicCatalogWorker: {
   fetch: (
@@ -3884,5 +3885,48 @@ describe('commission notes', () => {
     const reset = await json<Note>(await request(`/commissions/${id}/reset`, 'POST'));
     expect(reset.profit).toBe(1050);
     expect(reset.edited).toBe(false);
+  });
+
+  it('tracks whether the commission was received and counts days after payment and delivery', async () => {
+    const invoice = await paidInvoice();
+    type Row = { id: string; invoiceId: string; status: string; daysWaiting: number | null; deliveredDate: string | null; receivedDate: string | null };
+    const find = async () =>
+      (await json<Row[]>(await request('/commissions'))).find((note) => note.invoiceId === invoice.id)!;
+    expect((await find()).status).toBe('WAITING_DELIVERY');
+    const db = await mf.getD1Database('DB');
+    const buyer = await db.prepare('SELECT customer_id AS id FROM invoices WHERE id=?').bind(invoice.id).first<{ id: string }>();
+    await db
+      .prepare(
+        "INSERT INTO delivery_notes(id,delivery_number,invoice_id,customer_id,status,delivery_date,customer_snapshot,received_by,delivered_at,created_by,created_at,updated_at) VALUES(?,?,?,?,'DELIVERED','2026-01-02','{}','Somchai','2026-01-02T03:00:00.000Z','t','2026-01-01T00:00:00Z','2026-01-02T03:00:00Z')",
+      )
+      .bind('dn-commission', 'DN-TEST-COMMISSION', invoice.id, buyer!.id)
+      .run();
+    await db
+      .prepare(
+        "INSERT INTO delivery_note_items(id,delivery_note_id,invoice_item_id,product_name_snapshot,quantity) SELECT 'dni-' || id,'dn-commission',id,product_name_snapshot,quantity FROM invoice_items WHERE invoice_id=?",
+      )
+      .bind(invoice.id)
+      .run();
+    const pending = await find();
+    expect(pending.status).toBe('PENDING');
+    expect(pending.deliveredDate).toBe('2026-01-02');
+    // The goods arrived before the payment in this case, so the wait starts at payment (today).
+    expect(pending.daysWaiting).toBe(0);
+    const received = await request(`/commissions/${pending.id}/received`, 'POST', { receivedDate: '2026-01-05' });
+    expect(received.status).toBe(200);
+    expect(await find()).toMatchObject({ status: 'RECEIVED', receivedDate: '2026-01-05', daysWaiting: null });
+    expect((await request(`/commissions/${pending.id}/received`, 'POST', { receivedDate: '2999-01-01' })).status).toBe(422);
+    expect((await request(`/commissions/${pending.id}/received`, 'POST', { receivedDate: null })).status).toBe(200);
+    expect((await find()).status).toBe('PENDING');
+  });
+});
+
+describe('commission waiting days', () => {
+  const note = { paidDate: '2026-12-01', deliveredDate: '2026-12-10', receivedDate: null, commission: 100 };
+  it('counts from the later of payment and delivery', () => {
+    expect(commissionState(note, '2026-12-16')).toEqual({ status: 'PENDING', daysWaiting: 6 });
+    expect(commissionState({ ...note, deliveredDate: '2026-11-20' }, '2026-12-16').daysWaiting).toBe(15);
+    expect(commissionState({ ...note, deliveredDate: null }, '2026-12-16').status).toBe('WAITING_DELIVERY');
+    expect(commissionState({ ...note, commission: 0 }, '2026-12-16').status).toBe('NONE');
   });
 });

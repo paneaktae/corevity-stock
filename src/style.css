@@ -4521,3 +4521,10 @@ html[data-theme='dark'] .space-save.conflict, html[data-theme='dark'] .space-sav
 .commission-lines { display: grid; gap: 0.75rem; margin-bottom: 0.75rem; }
 .commission-line { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 0.5rem; align-items: end; }
 @media (max-width: 700px) { .commission-line { grid-template-columns: 1fr 1fr; } .commission-line > :first-child { grid-column: 1 / -1; } }
+.commission-state { display: inline-block; padding: 0.15rem 0.6rem; border-radius: 999px; font-size: 0.8rem; background: #eef0f3; color: #444; white-space: nowrap; }
+.commission-pending { background: #fdecec; color: #a32020; }
+.commission-state.commission-received { background: #e6f5ea; color: #1d6b35; }
+.commission-waiting_delivery { background: #fff4de; color: #8a5a00; }
+.commission-receive-panel { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }
+.commission-receive-panel > div:first-child { display: grid; gap: 0.35rem; justify-items: start; }
+.commission-receive { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }

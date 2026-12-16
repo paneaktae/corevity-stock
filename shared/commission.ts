@@ -68,6 +68,43 @@ export function calculateCommission(data: CommissionData) {
   };
 }
 
+export const commissionStatuses = ['WAITING_DELIVERY', 'PENDING', 'RECEIVED', 'NONE'] as const;
+export type CommissionStatus = (typeof commissionStatuses)[number];
+export const commissionStatusLabels: Record<CommissionStatus, string> = {
+  WAITING_DELIVERY: 'Waiting for delivery',
+  PENDING: 'Commission not received',
+  RECEIVED: 'Commission received',
+  NONE: 'No commission',
+};
+export const commissionReceivedInput = z
+  .object({ receivedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() })
+  .strict();
+
+/**
+ * The wait starts when the customer has paid and everything is delivered,
+ * whichever happens last.
+ */
+export function commissionState(
+  note: { paidDate: string; deliveredDate: string | null; receivedDate: string | null; commission: number },
+  today: string,
+): { status: CommissionStatus; daysWaiting: number | null } {
+  if (note.receivedDate) return { status: 'RECEIVED', daysWaiting: null };
+  if (note.commission <= 0) return { status: 'NONE', daysWaiting: null };
+  if (!note.deliveredDate) return { status: 'WAITING_DELIVERY', daysWaiting: null };
+  const start = note.deliveredDate > note.paidDate ? note.deliveredDate : note.paidDate;
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86_400_000);
+  return { status: 'PENDING', daysWaiting: Math.max(0, days) };
+}
+
+export function pendingCommissions(notes: CommissionListItem[]) {
+  const pending = notes.filter((note) => note.status === 'PENDING');
+  return {
+    count: pending.length,
+    total: pending.reduce((sum, note) => sum + Math.round(note.commission * 100), 0) / 100,
+    oldestDays: pending.reduce((max, note) => Math.max(max, note.daysWaiting ?? 0), 0),
+  };
+}
+
 export type CommissionListItem = {
   id: string;
   noteNumber: string;
@@ -78,6 +115,13 @@ export type CommissionListItem = {
   profit: number;
   commission: number;
   edited: boolean;
+  /** Bangkok date every invoice line was delivered; null while delivery is incomplete. */
+  deliveredDate: string | null;
+  /** Bangkok date the commission was received; null = not yet. */
+  receivedDate: string | null;
+  status: CommissionStatus;
+  /** Days since both paid and fully delivered; set only while PENDING. */
+  daysWaiting: number | null;
 };
 export type CommissionNote = CommissionListItem & {
   data: CommissionData;

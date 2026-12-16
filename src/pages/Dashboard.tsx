@@ -14,6 +14,8 @@ import { leadSourceLabel, lostReasonLabel } from '../leadLabels';
 import { formatCurrency } from './Quotations';
 import type { Dashboard } from '../../shared/schemas';
 import { useData, money, date } from '../lib';
+import { CommissionPendingBar } from '../components/CommissionPendingBar';
+import type { CommissionListItem } from '../../shared/commission';
 import {
   AddLink,
   Badge,
@@ -25,6 +27,7 @@ import {
 } from '../components/ui';
 export function DashboardPage() {
   const { data: d, error } = useData<Dashboard>('/dashboard');
+  const { data: commissions } = useData<CommissionListItem[]>('/commissions');
   if (!d)
     return (
       <>
@@ -86,6 +89,7 @@ export function DashboardPage() {
         action={<AddLink to="/inventory/new">{t('Add equipment')}</AddLink>}
       />
       <ErrorBox message={error} />
+      <CommissionPendingBar notes={commissions ?? []} />
       {d.invoices.overdueCount > 0 && (
         <Link className="attention attention-danger" to="/invoices?due=OVERDUE">
           <ReceiptText size={21} />

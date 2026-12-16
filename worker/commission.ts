@@ -5,11 +5,13 @@ import {
   COMMISSION_RATE_PERCENT,
   calculateCommission,
   commissionData,
+  commissionReceivedInput,
+  commissionState,
   type CommissionData,
   type CommissionListItem,
   type CommissionNote,
 } from '../shared/commission';
-import { parse } from './quotations';
+import { parse, todayBangkok } from './quotations';
 
 function fail(status: 404 | 422, message: string): never {
   throw new HTTPException(status, { message });
@@ -114,8 +116,16 @@ type NoteRow = {
   edited: number;
   updated_at: string;
   updated_by: string;
+  received_date: string | null;
+  delivered_date: string | null;
 };
-const noteSql = `SELECT c.*, i.invoice_number, i.customer_snapshot, ${PAID_DATE} AS paid_date
+// Set only when every invoice line is on a delivery note marked DELIVERED.
+const DELIVERED_DATE = `CASE WHEN EXISTS(SELECT 1 FROM invoice_items ii WHERE ii.invoice_id=i.id)
+  AND NOT EXISTS(SELECT 1 FROM invoice_items ii WHERE ii.invoice_id=i.id AND NOT EXISTS(
+    SELECT 1 FROM delivery_note_items di JOIN delivery_notes d ON d.id=di.delivery_note_id
+    WHERE di.invoice_item_id=ii.id AND di.active=1 AND d.status='DELIVERED'))
+  THEN (SELECT date(MAX(d.delivered_at), '+7 hours') FROM delivery_notes d WHERE d.invoice_id=i.id AND d.status='DELIVERED') END`;
+const noteSql = `SELECT c.*, i.invoice_number, i.customer_snapshot, ${PAID_DATE} AS paid_date, ${DELIVERED_DATE} AS delivered_date
   FROM commission_notes c JOIN invoices i ON i.id=c.invoice_id`;
 function toListItem(row: NoteRow): CommissionListItem {
   const customer = parse<{ name?: string; companyName?: string }>(row.customer_snapshot, {});
@@ -129,6 +139,12 @@ function toListItem(row: NoteRow): CommissionListItem {
     profit: row.profit_minor / 100,
     commission: row.commission_minor / 100,
     edited: !!row.edited,
+    deliveredDate: row.delivered_date,
+    receivedDate: row.received_date,
+    ...commissionState(
+      { paidDate: row.paid_date, deliveredDate: row.delivered_date, receivedDate: row.received_date, commission: row.commission_minor / 100 },
+      todayBangkok(),
+    ),
   };
 }
 async function getNote(database: D1Database, noteId: string): Promise<CommissionNote> {
@@ -161,6 +177,16 @@ commissionRoutes.patch('/:id', async (c) => {
   const data = commissionData.parse(await c.req.json());
   const note = await getNote(c.env.DB, c.req.param('id'));
   await save(c.env.DB, note.id, data, true, c.get('email'));
+  return c.json(await getNote(c.env.DB, note.id));
+});
+commissionRoutes.post('/:id/received', async (c) => {
+  const { receivedDate } = commissionReceivedInput.parse(await c.req.json());
+  const note = await getNote(c.env.DB, c.req.param('id'));
+  if (receivedDate && receivedDate > todayBangkok())
+    fail(422, 'The received date cannot be in the future.');
+  await c.env.DB.prepare('UPDATE commission_notes SET received_date=?,received_by=? WHERE id=?')
+    .bind(receivedDate, receivedDate ? c.get('email') : '', note.id)
+    .run();
   return c.json(await getNote(c.env.DB, note.id));
 });
 /** Throws away manual edits and reads the figures from the invoice and Inventory again. */

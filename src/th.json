@@ -1466,5 +1466,17 @@
   "Saved.": "บันทึกแล้ว",
   "Save": "บันทึก",
   "Commission note not found.": "ไม่พบใบคอมมิชชั่น",
-  "Total cost": "ต้นทุนรวม"
+  "Total cost": "ต้นทุนรวม",
+  "Waiting for delivery": "รอส่งสินค้า",
+  "Commission not received": "ยังไม่ได้รับค่าคอม",
+  "Commission received": "ได้รับค่าคอมแล้ว",
+  "No commission": "ไม่มีค่าคอม",
+  "Longest wait": "ค้างนานสุด",
+  "days since paid and delivered": "วัน นับจากลูกค้าชำระและส่งสินค้าแล้ว",
+  "days": "วัน",
+  "not yet": "ยังไม่ครบ",
+  "Received date": "วันที่ได้รับ",
+  "Mark as received": "บันทึกว่าได้รับแล้ว",
+  "Mark as not received": "ยกเลิกการรับ",
+  "The received date cannot be in the future.": "วันที่ได้รับต้องไม่เป็นวันในอนาคต"
 }

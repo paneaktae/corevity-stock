@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { CommissionPendingBar } from '../components/CommissionPendingBar';
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 import {
   calculateCommission,
+  commissionStatusLabels,
+  commissionStatuses,
   type CommissionData,
   type CommissionListItem,
   type CommissionNote,
@@ -17,11 +20,22 @@ const money = (value: number) =>
 const day = (value: string) =>
   new Intl.DateTimeFormat(getLanguage() === 'th' ? 'th-TH' : 'en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Bangkok' }).format(new Date(`${value}T12:00:00+07:00`));
 
+/** Status of a note with the number of days it has been waiting. */
+function CommissionState({ note }: { note: CommissionListItem }) {
+  return <span className={`commission-state commission-${note.status.toLowerCase()}`}>
+    {t(commissionStatusLabels[note.status])}
+    {note.status === 'PENDING' && <strong> · {note.daysWaiting} {t('days')}</strong>}
+    {note.status === 'RECEIVED' && note.receivedDate && <> · {day(note.receivedDate)}</>}
+  </span>;
+}
+
 export function CommissionsPage() {
   const { data, error } = useData<CommissionListItem[]>('/commissions');
   const [month, setMonth] = useState('');
+  const [params, setParams] = useSearchParams();
+  const status = params.get('status') ?? '';
   const months = [...new Set((data ?? []).map((note) => note.paidDate.slice(0, 7)))];
-  const rows = (data ?? []).filter((note) => !month || note.paidDate.startsWith(month));
+  const rows = (data ?? []).filter((note) => (!month || note.paidDate.startsWith(month)) && (!status || note.status === status));
   const total = (pick: (note: CommissionListItem) => number) =>
     rows.reduce((sum, note) => sum + Math.round(pick(note) * 100), 0) / 100;
   return <>
@@ -30,10 +44,15 @@ export function CommissionsPage() {
     {!data ? (!error && <Loading />) : !data.length ? (
       <Empty title={t('No commission notes yet')}><p>{t('A note is created when an invoice is marked payment complete.')}</p></Empty>
     ) : <>
+      <CommissionPendingBar notes={data} />
       <div className="panel finance-period-filter">
         <label>{t('Month')}<select value={month} onChange={(e) => setMonth(e.target.value)}>
           <option value="">{t('All time')}</option>
           {months.map((value) => <option key={value} value={value}>{value}</option>)}
+        </select></label>
+        <label>{t('Status')}<select value={status} onChange={(e) => setParams(e.target.value ? { status: e.target.value } : {})}>
+          <option value="">{t('All')}</option>
+          {commissionStatuses.map((value) => <option key={value} value={value}>{t(commissionStatusLabels[value])}</option>)}
         </select></label>
       </div>
       <div className="finance-card-grid">
@@ -42,11 +61,12 @@ export function CommissionsPage() {
       </div>
       <section className="panel report-section">
         <div className="report-table-wrap"><table className="report-table">
-          <thead><tr><th>{t('Commission note')}</th><th>{t('Customer')}</th><th>{t('Paid date')}</th><th className="num">{t('Profit')}</th><th className="num">{t('Commission')}</th></tr></thead>
+          <thead><tr><th>{t('Commission note')}</th><th>{t('Customer')}</th><th>{t('Paid date')}</th><th>{t('Status')}</th><th className="num">{t('Profit')}</th><th className="num">{t('Commission')}</th></tr></thead>
           <tbody>{rows.map((note) => <tr key={note.id}>
             <td><Link className="text-link" to={`/commissions/${note.id}`}><strong>{note.noteNumber}</strong></Link><small className="report-sub">{note.invoiceNumber}{note.edited ? ` · ${t('Edited')}` : ''}</small></td>
             <td>{note.customerName}</td>
             <td>{day(note.paidDate)}</td>
+            <td><CommissionState note={note} /></td>
             <td className="num">{money(note.profit)}</td>
             <td className="num">{money(note.commission)}</td>
           </tr>)}</tbody>
@@ -71,6 +91,8 @@ export function CommissionPage() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const [saved, setSaved] = useState(false);
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date());
+  const [receivedOn, setReceivedOn] = useState(today);
   if (!note) return error ? <ErrorBox message={error} /> : <Loading />;
   const draft = form ?? note.data;
   const totals = calculateCommission(draft);
@@ -83,6 +105,14 @@ export function CommissionPage() {
     catch (err) { setActionError((err as Error).message); }
     finally { setBusy(false); }
   }
+  const setReceived = (receivedDate: string | null) =>
+    void (async () => {
+      setBusy(true); setActionError('');
+      // Keeps unsaved edits of the figures in the form.
+      try { await api(`/commissions/${note.id}/received`, { method: 'POST', body: JSON.stringify({ receivedDate }) }); reload(); }
+      catch (err) { setActionError((err as Error).message); }
+      finally { setBusy(false); }
+    })();
   const submit = (e: FormEvent) => {
     e.preventDefault();
     void run(() => api(`/commissions/${note.id}`, { method: 'PATCH', body: JSON.stringify(draft) }));
@@ -104,6 +134,20 @@ export function CommissionPage() {
     </div>} />
     <ErrorBox message={actionError} />
     {saved && <p className="success-note">{t('Saved.')}</p>}
+    <section className="panel commission-receive-panel">
+      <div>
+        <CommissionState note={note} />
+        <small>{t('Paid date')}: {day(note.paidDate)} · {t('Delivered')}: {note.deliveredDate ? day(note.deliveredDate) : t('not yet')}</small>
+      </div>
+      {note.receivedDate ? (
+        <button type="button" disabled={busy} onClick={() => setReceived(null)}>{t('Mark as not received')}</button>
+      ) : (
+        <div className="commission-receive">
+          <label>{t('Received date')}<input type="date" value={receivedOn} max={today} onChange={(e) => setReceivedOn(e.target.value)} /></label>
+          <button type="button" className="primary" disabled={busy || !receivedOn} onClick={() => setReceived(receivedOn)}>{t('Mark as received')}</button>
+        </div>
+      )}
+    </section>
     <form onSubmit={submit} className="quotation-detail-layout">
       <div>
         <section className="panel quotation-section"><h2>{t('Products')}</h2>
