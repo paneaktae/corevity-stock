@@ -4507,7 +4507,6 @@ html[data-theme='dark'] .space-save.conflict, html[data-theme='dark'] .space-sav
 .space-card h2 small { font-weight: 400; }
 
 /* Bank accounts (Settings) */
-.bank-accounts { margin-top: 1.5rem; }
 .bank-account-list { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.5rem; }
 .bank-account-list li { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: space-between; align-items: center; padding: 0.6rem 0.75rem; border: 1px solid var(--line, #d9d9d9); border-radius: 8px; }
 .bank-account-list li > div:first-child { display: grid; gap: 0.15rem; min-width: 0; }

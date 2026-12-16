@@ -65,8 +65,8 @@ export function BankAccountsManager() {
   const update = (key: keyof BankAccountInput, value: string) =>
     setEditing((current) => (current ? { ...current, form: { ...current.form, [key]: value } } : current));
   return (
-    <section className="bank-accounts">
-      <h3>{t('Bank accounts')}</h3>
+    <section className="panel bank-accounts">
+      <h2>{t('Bank accounts')}</h2>
       <p className="muted">
         {t('Choose one account on each invoice. A quotation shows an account only when "Show bank account" is on.')}
       </p>

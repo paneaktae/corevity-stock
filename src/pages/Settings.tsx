@@ -4,6 +4,7 @@ import { CategorySettings } from '../components/CategorySettings';
 import { QuotationSettingsPanel } from '../components/QuotationSettingsPanel';
 import { LineSettings } from '../components/LineSettings';
 import { AccountAccessSettings } from '../components/AccountAccessSettings';
+import { BankAccountsManager } from '../components/BankAccountsManager';
 import { t } from '../i18n';
 import { useEffect, useState } from 'react';
 import {
@@ -14,6 +15,7 @@ import {
   UsersRound,
   Sparkles,
   FileText,
+  Landmark,
 } from 'lucide-react';
 import type { Settings } from '../../shared/schemas';
 import { api, useData } from '../lib';
@@ -27,7 +29,7 @@ export function SettingsPage() {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<
-    'sales' | 'products' | 'line' | 'quotation' | 'integrations' | 'other'
+    'sales' | 'products' | 'line' | 'quotation' | 'bank' | 'integrations' | 'other'
   >(() => new URLSearchParams(window.location.search).get('tab') === 'integrations' ? 'integrations' : 'sales');
   useEffect(() => {
     if (data) setConditions(data.conditions.join('\n'));
@@ -57,6 +59,7 @@ export function SettingsPage() {
             ['products', 'Products', Box],
             ['line', 'LINE alerts', BellRing],
             ['quotation', 'Quotations', FileText],
+            ['bank', 'Bank accounts', Landmark],
             ['integrations', 'Integrations', PlugZap],
             ['other', 'Other', MoreHorizontal],
           ] as const
@@ -85,6 +88,16 @@ export function SettingsPage() {
           className="settings-panel"
         >
           <SalespeopleSettings canManageUsers={data.canManageUsers} />
+        </section>
+      )}
+      {tab === 'bank' && (
+        <section
+          id="settings-panel-bank"
+          role="tabpanel"
+          aria-labelledby="settings-tab-bank"
+          className="settings-panel"
+        >
+          <BankAccountsManager />
         </section>
       )}
       {tab === 'products' && (

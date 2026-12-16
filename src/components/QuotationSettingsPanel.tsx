@@ -4,7 +4,6 @@ import { t } from '../i18n';
 import { ErrorBox, Field, Loading } from './ui';
 import { BilingualTermField } from './BilingualTerms';
 import { Languages } from 'lucide-react';
-import { BankAccountsManager } from './BankAccountsManager';
 
 type CompanyProfile = {
   companyNameTh: string;
@@ -236,7 +235,6 @@ export function QuotationSettingsPanel() {
           {busy ? t('Saving…') : t('Save quotation settings')}
         </button>
       </form>
-      <BankAccountsManager />
     </section>
   );
 }
