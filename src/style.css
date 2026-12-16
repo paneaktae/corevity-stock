@@ -4669,3 +4669,16 @@ html[data-theme='dark'] .warranty-card h3 { background: #4a3018; color: #ffd8ae;
 .warranty-picker .warranty-exclusions ul, .warranty-set ul { padding: 4px 0 0 18px; list-style: disc; }
 .warranty-set ul li::marker { color: #c9782c; }
 html[data-theme='dark'] .warranty-picker .warranty-exclusions h4, html[data-theme='dark'] .warranty-set h4 { background: #4a3018; color: #ffd8ae; }
+
+/* Document preview popup. */
+.preview-dialog { position: fixed; inset: 0; width: min(940px, calc(100vw - 24px)); height: calc(100dvh - 32px); max-width: none; max-height: none; margin: auto; padding: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: 0 24px 70px rgb(10 25 48 / 30%); }
+.preview-dialog::backdrop { background: rgb(9 20 35 / 60%); }
+.preview-dialog-content { display: flex; flex-direction: column; gap: 10px; height: 100%; padding: 14px 16px; }
+.preview-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.preview-dialog h2 { margin: 0; font-size: 16px; }
+.preview-dialog .quotation-pdf-viewer { flex: 1; min-height: 0; padding: 0; border: 0; }
+.preview-dialog .document-preview { flex: 1; height: auto; min-height: 0; }
+@media (max-width: 600px) {
+  .preview-dialog { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
+  .preview-dialog-content { padding: 10px; }
+}

@@ -1,3 +1,4 @@
+import { PreviewDialog } from '../components/PreviewDialog';
 import {
   Suspense,
   lazy,
@@ -1240,13 +1241,7 @@ export function DeliveryPage() {
           </div>
         </div>
         {showPdf && (
-          <section className="panel quotation-pdf-panel">
-            <div className="section-heading">
-              <h2>{t('PDF preview')}</h2>
-              <button type="button" onClick={() => setShowPdf(false)}>
-                {t('Close')}
-              </button>
-            </div>
+          <PreviewDialog onClose={() => setShowPdf(false)}>
             <Suspense fallback={<Loading />}>
               <PdfPreview
                 custom={custom}
@@ -1254,7 +1249,7 @@ export function DeliveryPage() {
                 downloadLabel="Download HTML delivery note"
               />
             </Suspense>
-          </section>
+          </PreviewDialog>
         )}
       </div>
     </>

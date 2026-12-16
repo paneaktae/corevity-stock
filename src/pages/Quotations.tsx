@@ -9,6 +9,7 @@ import { BankAccountSelect } from '../components/BankAccountSelect';
 import { PaymentInfo } from '../components/PaymentInfo';
 import { WarrantyInfo, WarrantyPicker } from '../components/Warranty';
 import { bankLogoPath } from '../../shared/thai-banks';
+import { PreviewDialog } from '../components/PreviewDialog';
 import { api, date, useData, useDebounce } from '../lib';
 import { getLanguage, t } from '../i18n';
 import { AddLink, Badge, Empty, ErrorBox, Field, Header, Loading } from '../components/ui';
@@ -341,7 +342,7 @@ export function QuotationPage() {
       <div className="quotation-status-actions"><h3>{t('Change status')}</h3><div>{quotationStatuses.filter((status)=>status!==quote.status).map((status)=><button key={status} type="button" disabled={busy} onClick={()=>void changeStatus(status)}>{t(status)}</button>)}</div></div>
       <div className="quotation-history"><h3>{t('Status history')}</h3>{quote.history.map((entry)=><div key={entry.id}><span>{date(entry.createdAt)}</span><strong>{entry.fromStatus?t(entry.fromStatus):t('Created')} → {t(entry.toStatus)}</strong><small>{entry.changedBy}</small></div>)}</div>
     </div>
-    {showPdf&&<section className="panel quotation-pdf-panel"><div className="section-heading"><h2>{t('PDF preview')}</h2><button type="button" onClick={()=>setShowPdf(false)}>{t('Close')}</button></div>{assetsBusy?<Loading/>:<Suspense fallback={<Loading/>}><Pdf quote={quote} assets={pdfAssets} options={{title:'Quotation',englishTitle:'QUOTATION',secondDateLabel:'Valid until',showBankAccount:quote.showBankAccount} satisfies PrintOptions}/></Suspense>}</section>}
+    {showPdf&&<PreviewDialog onClose={()=>setShowPdf(false)}>{assetsBusy?<Loading/>:<Suspense fallback={<Loading/>}><Pdf quote={quote} assets={pdfAssets} options={{title:'Quotation',englishTitle:'QUOTATION',secondDateLabel:'Valid until',showBankAccount:quote.showBankAccount} satisfies PrintOptions}/></Suspense>}</PreviewDialog>}
     </div>
   </>;
 }
