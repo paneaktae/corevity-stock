@@ -182,4 +182,16 @@ describe('invoice print layout', () => {
     expect(englishTerm('มัดจำ 50%', 'Half up front', 'มัดจำ 50%', '50% deposit')).toBe('Half up front');
     expect(englishTerm('', '', '', 'x')).toBe('');
   });
+
+  it('prints the two signature boxes only when asked', () => {
+    const fonts = { latinRegular: '', latinBold: '', thaiRegular: '', thaiBold: '' };
+    expect(quotationPrintHtml(doc, {}, fonts, 'th', (v) => translate(v, 'th'))).not.toContain('class="signatures"');
+    const options = { title: 'Invoice', englishTitle: 'INVOICE', secondDateLabel: 'Due date', showSignature: true };
+    const thai = quotationPrintHtml(doc, {}, fonts, 'th', (v) => translate(v, 'th'), options);
+    expect(thai).toContain('<strong>ผู้สั่งซื้อ</strong>');
+    expect(thai).toContain('<strong>ผู้ออกเอกสาร</strong>');
+    const english = quotationPrintHtml(doc, {}, fonts, 'en', (v) => v, options);
+    expect(english).toContain('<strong>Ordered by</strong>');
+    expect(english).toContain('<strong>Issued by</strong>');
+  });
 });

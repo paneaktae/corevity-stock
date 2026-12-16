@@ -1522,5 +1522,8 @@
   "The company is not liable for damage caused by": "บริษัทจะไม่รับผิดชอบความเสียหายอันเกิดจาก",
   "Cause not covered": "สาเหตุที่ไม่ครอบคลุม",
   "Add exclusion": "เพิ่มข้อยกเว้น",
-  "Enter the exclusion.": "กรอกข้อยกเว้น"
+  "Enter the exclusion.": "กรอกข้อยกเว้น",
+  "Ordered by": "ผู้สั่งซื้อ",
+  "Issued by": "ผู้ออกเอกสาร",
+  "Show signature boxes": "แสดงช่องลงนาม"
 }

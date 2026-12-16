@@ -397,6 +397,8 @@ export function QuotationDocument({
 }
 
 const fonts: QuotationFonts = { latinRegular, latinBold, thaiRegular, thaiBold };
+const signatureKey = 'corevity-document-signature';
+
 const documentLanguages: { value: Language; label: string; suffix: string }[] = [
   { value: 'th', label: 'ไทย', suffix: 'TH' },
   { value: 'en', label: 'English', suffix: 'EN' },
@@ -433,6 +435,12 @@ export default function QuotationPdf({
   | { quote?: undefined; custom: CustomPrintable }
 )) {
   const [docLanguage, setDocLanguage] = useState<Language>(getLanguage());
+  // Signature boxes can be switched off; the choice is remembered on this device.
+  const [signature, setSignature] = useState(() => window.localStorage.getItem(signatureKey) !== 'off');
+  const toggleSignature = (show: boolean) => {
+    setSignature(show);
+    window.localStorage.setItem(signatureKey, show ? 'on' : 'off');
+  };
   const translateDoc = (text: string) => translate(text, docLanguage);
   const suffix = documentLanguages.find((entry) => entry.value === docLanguage)!.suffix;
   const documentNumber = custom ? custom.number : quote.quotationNumber;
@@ -440,7 +448,7 @@ export default function QuotationPdf({
   const buildHtml = (fontSet: QuotationFonts, language: Language, tr: (text: string) => string) =>
     custom
       ? custom.build(assets, fontSet, language, tr)
-      : quotationPrintHtml(quote, assets, fontSet, language, tr, options);
+      : quotationPrintHtml(quote, assets, fontSet, language, tr, { ...options, showSignature: signature });
   const baseName = `${documentNumber}-${(customerName || 'Customer').replace(/[^a-z0-9]+/gi, '-')}-${suffix}`;
   const absoluteFonts = useMemo(
     () =>
@@ -451,7 +459,7 @@ export default function QuotationPdf({
   );
   const previewHtml = useMemo(
     () => buildHtml(absoluteFonts, docLanguage, (text) => translate(text, docLanguage)),
-    [quote, custom, assets, absoluteFonts, docLanguage, options],
+    [quote, custom, assets, absoluteFonts, docLanguage, options, signature],
   );
   function openPrintable() {
     const popup = window.open('', '_blank');
@@ -525,6 +533,12 @@ export default function QuotationPdf({
           </button>
         ))}
       </div>
+      {!custom && (
+        <label className="quotation-check">
+          <input type="checkbox" checked={signature} onChange={(e) => toggleSignature(e.target.checked)} />
+          {t('Show signature boxes')}
+        </label>
+      )}
       <div className="document-actions">
         <button type="button" className="button primary" onClick={openPrintable}>
           {t('Print / save as PDF')} ({suffix})
