@@ -29,6 +29,9 @@ function CommissionState({ note }: { note: CommissionListItem }) {
   </span>;
 }
 
+const monthName = (value: string) =>
+  new Intl.DateTimeFormat(getLanguage() === 'th' ? 'th-TH' : 'en-GB', { month: 'long', year: 'numeric' }).format(new Date(`${value}-15T12:00:00Z`));
+
 export function CommissionsPage() {
   const { data, error } = useData<CommissionListItem[]>('/commissions');
   const [month, setMonth] = useState('');
@@ -45,37 +48,42 @@ export function CommissionsPage() {
       <Empty title={t('No commission notes yet')}><p>{t('A note is created when an invoice is marked payment complete.')}</p></Empty>
     ) : <>
       <CommissionPendingBar notes={data} />
-      <div className="panel finance-period-filter">
-        <label>{t('Month')}<select value={month} onChange={(e) => setMonth(e.target.value)}>
-          <option value="">{t('All time')}</option>
-          {months.map((value) => <option key={value} value={value}>{value}</option>)}
-        </select></label>
-        <label>{t('Status')}<select value={status} onChange={(e) => setParams(e.target.value ? { status: e.target.value } : {})}>
-          <option value="">{t('All')}</option>
-          {commissionStatuses.map((value) => <option key={value} value={value}>{t(commissionStatusLabels[value])}</option>)}
-        </select></label>
-      </div>
-      <div className="finance-card-grid">
-        <article className="panel finance-stat"><span>{t('Total commission')}</span><strong>{money(total((n) => n.commission))}</strong><small>{rows.length} {t('documents')}</small></article>
-        <article className="panel finance-stat"><span>{t('Sales (before VAT)')}</span><strong>{money(total((n) => n.sale))}</strong></article>
-        <article className="panel finance-stat"><span>{t('Total profit')}</span><strong>{money(total((n) => n.profit))}</strong></article>
-      </div>
-      <section className="panel report-section">
-        <div className="report-table-wrap commission-wrap"><table className="report-table commission-table">
-          <thead><tr><th>{t('Commission note')}</th><th>{t('Status')}</th><th className="num">{t('Sales (before VAT)')}</th><th className="num">{t('Profit')}</th><th className="num">{t('Commission')}</th></tr></thead>
-          <tbody>{rows.map((note) => <tr key={note.id}>
-            <td className="commission-main">
-              <Link className="text-link" to={`/commissions/${note.id}`}><strong>{note.noteNumber}</strong></Link>
-              <span className="commission-customer">{note.customerName}</span>
-              <small className="report-sub">{note.invoiceNumber}{note.edited ? ` · ${t('Edited')}` : ''}</small>
-            </td>
-            <td className="commission-status" data-label={t('Status')}><CommissionState note={note} /><small className="report-sub">{t('Paid date')} {day(note.paidDate)}</small></td>
-            <td className="num" data-label={t('Sales (before VAT)')}>{money(note.sale)}</td>
-            <td className="num" data-label={t('Profit')}>{money(note.profit)}</td>
-            <td className="num commission-amount" data-label={t('Commission')}>{money(note.commission)}</td>
-          </tr>)}</tbody>
-        </table></div>
+      <section className="commission-overview" aria-label={t('Summary')}>
+        <article className="commission-hero"><span>{t('Total commission')}</span><strong>{money(total((n) => n.commission))}</strong><small>{rows.length} {t('documents')}</small></article>
+        <article><span>{t('Sales (before VAT)')}</span><strong>{money(total((n) => n.sale))}</strong></article>
+        <article><span>{t('Total profit')}</span><strong>{money(total((n) => n.profit))}</strong></article>
       </section>
+      <div className="commission-filters">
+        <div className="commission-tabs" role="group" aria-label={t('Status')}>
+          {(['', ...commissionStatuses] as const).map((value) => {
+            const count = value ? data.filter((note) => note.status === value).length : data.length;
+            return <button type="button" key={value || 'all'} aria-pressed={status === value} onClick={() => setParams(value ? { status: value } : {})}>
+              {t(value ? commissionStatusLabels[value] : 'All')}<em>{count}</em>
+            </button>;
+          })}
+        </div>
+        <select aria-label={t('Month')} value={month} onChange={(e) => setMonth(e.target.value)}>
+          <option value="">{t('All months')}</option>
+          {months.map((value) => <option key={value} value={value}>{monthName(value)}</option>)}
+        </select>
+      </div>
+      {!rows.length ? <Empty title={t('No commission notes match')}><p>{t('Try another status or month.')}</p></Empty> : <ul className="commission-list">
+        {rows.map((note) => <li key={note.id}>
+          <Link to={`/commissions/${note.id}`}>
+            <div className="commission-who">
+              <strong>{note.customerName}</strong>
+              <small>{note.noteNumber} · {note.invoiceNumber}{note.edited ? ` · ${t('Edited')}` : ''}</small>
+              <div><CommissionState note={note} /><small>{t('Paid date')} {day(note.paidDate)}</small></div>
+            </div>
+            <div className="commission-money">
+              <span>{t('Commission')}</span>
+              <strong>{money(note.commission)}</strong>
+              <small>{t('Sales (before VAT)')} {money(note.sale)}</small>
+              <small>{t('Profit')} {money(note.profit)}</small>
+            </div>
+          </Link>
+        </li>)}
+      </ul>}
     </>}
   </>;
 }

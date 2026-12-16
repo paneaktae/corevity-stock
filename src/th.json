@@ -1478,5 +1478,8 @@
   "Received date": "วันที่ได้รับ",
   "Mark as received": "บันทึกว่าได้รับแล้ว",
   "Mark as not received": "ยกเลิกการรับ",
-  "The received date cannot be in the future.": "วันที่ได้รับต้องไม่เป็นวันในอนาคต"
+  "The received date cannot be in the future.": "วันที่ได้รับต้องไม่เป็นวันในอนาคต",
+  "No commission notes match": "ไม่พบใบคอมตามตัวกรองนี้",
+  "Try another status or month.": "ลองเลือกสถานะหรือเดือนอื่น",
+  "All months": "ทุกเดือน"
 }

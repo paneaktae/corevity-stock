@@ -4545,26 +4545,44 @@ html[data-theme='dark'] .space-save.conflict, html[data-theme='dark'] .space-sav
   .topbar .topbar-actions { flex: 1; min-width: 0; justify-content: flex-end; }
   .quotation-toolbar .search { min-width: 0; }
 }
-/* Commission notes: related facts share a column so the table fits without sideways scrolling. */
-.commission-wrap { container-type: inline-size; }
-.commission-table th, .commission-table td { padding: 10px 8px; vertical-align: top; }
-.commission-table th { white-space: normal; }
-.commission-table td.commission-main { white-space: normal; width: 100%; min-width: 150px; }
-.commission-customer { display: block; margin-top: 2px; }
-.commission-amount { font-weight: 700; }
-@container (max-width: 600px) {
-  /* Narrow screens: one card per note. */
-  .report-table.commission-table { display: block; }
-  .commission-table thead { display: none; }
-  .commission-table tbody, .commission-table tr { display: block; width: 100%; }
-  .commission-table tr { padding: 10px 0; border-bottom: 1px solid var(--border); }
-  .commission-table td { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 3px 0; border: 0; text-align: right; }
-  .commission-table td::before { content: attr(data-label); color: var(--muted, #718096); text-align: left; }
-  .commission-table td.commission-status { flex-wrap: wrap; justify-content: flex-end; }
-  .commission-table td.commission-status::before { margin-right: auto; }
-  .commission-table td.commission-status small { flex: 1 0 100%; }
-  .commission-table td.commission-main { display: block; text-align: left; min-width: 0; }
-  .commission-table td.commission-main::before { content: none; }
+/* Commission notes list: totals strip, status tabs, then one row per note. */
+.commission-overview { display: grid; grid-template-columns: 1.4fr 1fr 1fr; margin-bottom: 16px; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.commission-overview article { display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; padding: 18px 20px; border-left: 1px solid var(--border); }
+.commission-overview article:first-child { border-left: 0; }
+.commission-overview span, .commission-overview small { color: var(--muted-text); font-size: 12px; }
+.commission-overview strong { font-size: 22px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.commission-overview .commission-hero { background: var(--brand-soft); }
+.commission-overview .commission-hero strong { font-size: 30px; color: var(--brand-blue); }
+.commission-filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.commission-filters select { width: auto; min-width: 170px; }
+.commission-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.commission-tabs button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 6px 13px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 12.5px; }
+.commission-tabs button[aria-pressed='true'] { border-color: var(--brand-blue); background: var(--brand-blue); color: #fff; }
+.commission-tabs em { font-style: normal; opacity: .65; font-variant-numeric: tabular-nums; }
+.commission-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.commission-list a { display: flex; gap: 16px; justify-content: space-between; align-items: center; padding: 16px 20px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); text-decoration: none; }
+.commission-list a:hover, .commission-list a:focus-visible { border-color: var(--brand-blue); box-shadow: 0 4px 14px rgb(23 105 210 / 10%); }
+.commission-list small { display: block; color: var(--muted-text); font-size: 12px; }
+.commission-who { display: grid; gap: 5px; min-width: 0; justify-items: start; }
+.commission-who > strong { font-size: 15px; overflow-wrap: anywhere; }
+.commission-who > div { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 4px; }
+.commission-money { display: grid; justify-items: end; gap: 1px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.commission-money > span { color: var(--muted-text); font-size: 11px; }
+.commission-money > strong { margin-bottom: 3px; color: var(--brand-blue); font-size: 22px; }
+html[data-theme='dark'] .commission-state { background: #22314a; color: #cfdbec; }
+@media (max-width: 600px) {
+  .commission-overview { grid-template-columns: 1fr 1fr; }
+  .commission-overview .commission-hero { grid-column: 1 / -1; }
+  .commission-overview article { padding: 14px 16px; }
+  .commission-overview article:nth-child(2) { border-left: 0; }
+  .commission-overview article:not(:first-child) { border-top: 1px solid var(--border); }
+  .commission-overview strong { font-size: 18px; }
+  .commission-filters select { width: 100%; }
+  .commission-list a { flex-direction: column; align-items: stretch; gap: 12px; padding: 14px 16px; }
+  .commission-money { grid-template-columns: 1fr auto; justify-items: stretch; align-items: baseline; padding-top: 10px; border-top: 1px solid var(--border); }
+  .commission-money > span { text-align: left; font-size: 12px; }
+  .commission-money > strong { margin: 0; }
+  .commission-money small { grid-column: 1 / -1; }
 }
 @media (max-width: 1150px) and (min-width: 761px) {
   /* World clocks on their own row; beside the buttons they were cut off. */
