@@ -9,6 +9,9 @@ function WarrantyTable({ warranty }: { warranty: DocumentWarranty }) {
   return (
     <>
       <table className="warranty-table">
+        <thead>
+          <tr><th>{t('Details')}</th><th>{t('Duration')}</th></tr>
+        </thead>
         <tbody>
           {warranty.items.map((item, index) => {
             const text = warrantyText(item, language);

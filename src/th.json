@@ -1541,5 +1541,7 @@
   "Enter an amount above zero and not more than the net payable.": "กรอกยอดมากกว่า 0 และไม่เกินยอดชำระสุทธิ",
   "These products will be reserved for": "สินค้าเหล่านี้จะถูกจองให้",
   "Confirm deposit": "ยืนยันรับมัดจำ",
-  "Deposit cannot be more than the net payable.": "ยอดมัดจำต้องไม่เกินยอดชำระสุทธิ"
+  "Deposit cannot be more than the net payable.": "ยอดมัดจำต้องไม่เกินยอดชำระสุทธิ",
+  "Details": "รายละเอียด",
+  "Duration": "ระยะเวลา"
 }

@@ -4717,3 +4717,6 @@ html[data-theme='dark'] .warranty-picker .warranty-exclusions h4, html[data-them
 .space-library-groups button { min-height: 30px; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; }
 .space-library-groups button[aria-pressed='true'] { border-color: var(--brand-blue); background: var(--brand-blue); color: #fff; }
 .space-library { max-height: 380px; overflow-y: auto; align-content: start; }
+.warranty-table th { padding: 6px 14px; border-bottom: 1px solid var(--border); color: #8a4a10; font-size: 11.5px; font-weight: 700; text-align: left; }
+.warranty-table th:last-child { padding-left: 12px; text-align: right; }
+html[data-theme='dark'] .warranty-table th { color: #ffd8ae; }
