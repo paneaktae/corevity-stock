@@ -111,6 +111,7 @@ export type QuotationCompanySnapshot = QuotationSettingsInput & {
   logoAvailable: boolean;
   /** Bank name of the account chosen for the document (bankDetails/bankAccountNumber hold the rest). */
   bankName?: string;
+  swiftCode?: string;
 };
 export type QuotationItem = {
   id: string;

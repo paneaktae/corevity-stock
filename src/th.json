@@ -1486,5 +1486,9 @@
   "Default bank account": "บัญชีเริ่มต้น (ใช้อัตโนมัติ)",
   "Choose or type a bank name": "เลือกหรือพิมพ์ชื่อธนาคาร",
   "Show all banks": "แสดงธนาคารทั้งหมด",
-  "Edit bank account": "แก้ไขบัญชีธนาคาร"
+  "Edit bank account": "แก้ไขบัญชีธนาคาร",
+  "SWIFT code": "SWIFT Code",
+  "8 or 11 characters, if any": "8 หรือ 11 ตัวอักษร (ถ้ามี)",
+  "Payment information": "ข้อมูลสำหรับการชำระเงิน",
+  "Enter a SWIFT code of 8 or 11 characters.": "กรอก SWIFT Code ให้ครบ 8 หรือ 11 ตัวอักษร"
 }

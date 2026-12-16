@@ -47,3 +47,13 @@ export function bankNameFor(name: string, language: 'th' | 'en') {
   const bank = thaiBanks.find((entry) => entry.nameTh === name || entry.nameEn === name);
   return bank ? (language === 'en' ? bank.nameEn : bank.nameTh) : name;
 }
+
+/** Banks with a logo in public/bank-logos. */
+const logoCodes = new Set([
+  'BAAC', 'BAY', 'BBL', 'CIMB', 'CITI', 'GHB', 'GSB', 'HSBC', 'IBANK', 'ICBC',
+  'KBANK', 'KKP', 'KTB', 'LHB', 'SCB', 'TCRB', 'TISCO', 'TTB', 'UOB',
+]);
+export function bankLogoPath(name: string): string | null {
+  const bank = findThaiBank(name);
+  return bank && logoCodes.has(bank.code) ? `/bank-logos/${bank.code}.png` : null;
+}

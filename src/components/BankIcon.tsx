@@ -1,16 +1,11 @@
-import { findThaiBank } from '../../shared/thai-banks';
-
-/** Banks with a logo in public/bank-logos; the others show their short code. */
-const logos = new Set([
-  'BAAC', 'BAY', 'BBL', 'CIMB', 'CITI', 'GHB', 'GSB', 'HSBC', 'IBANK', 'ICBC',
-  'KBANK', 'KKP', 'KTB', 'LHB', 'SCB', 'TCRB', 'TISCO', 'TTB', 'UOB',
-]);
+import { bankLogoPath, findThaiBank } from '../../shared/thai-banks';
 
 /** Round bank logo, or a badge in the bank's colour with its short code. */
 export function BankIcon({ name, size = 34 }: { name: string; size?: number }) {
+  const logo = bankLogoPath(name);
+  if (logo)
+    return <img className="bank-icon" src={logo} alt="" width={size} height={size} style={{ width: size, height: size }} />;
   const bank = findThaiBank(name);
-  if (bank && logos.has(bank.code))
-    return <img className="bank-icon" src={`/bank-logos/${bank.code}.png`} alt="" width={size} height={size} style={{ width: size, height: size }} />;
   const label = bank ? bank.code.slice(0, 5) : '฿';
   return (
     <span

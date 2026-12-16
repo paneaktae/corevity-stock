@@ -16,6 +16,7 @@ type BankRow = {
   account_name: string;
   account_name_en: string;
   account_number: string;
+  swift_code: string;
   is_default: number;
   active: number;
   sort_order: number;
@@ -27,6 +28,7 @@ const toAccount = (row: BankRow): BankAccount => ({
   accountName: row.account_name,
   accountNameEn: row.account_name_en,
   accountNumber: row.account_number,
+  swiftCode: row.swift_code ?? '',
   isDefault: !!row.is_default,
   active: !!row.active,
   sortOrder: row.sort_order,
@@ -38,6 +40,7 @@ const toDocumentAccount = (row: BankRow): DocumentBankAccount => ({
   accountName: row.account_name,
   accountNameEn: row.account_name_en,
   accountNumber: row.account_number,
+  swiftCode: row.swift_code ?? '',
 });
 
 /**
@@ -69,14 +72,15 @@ export async function pinnedBankAccountId(database: D1Database, accountId: strin
 /** Overlays the bank fields of a document's company block with the resolved account. */
 export function withBankAccount<
   T extends { bankDetails: string; bankDetailsEn: string; bankAccountNumber: string },
->(company: T, account: DocumentBankAccount | null): T & { bankName: string } {
-  if (!account) return { ...company, bankName: '' };
+>(company: T, account: DocumentBankAccount | null): T & { bankName: string; swiftCode: string } {
+  if (!account) return { ...company, bankName: '', swiftCode: '' };
   return {
     ...company,
     bankName: account.bankName,
     bankDetails: account.accountName,
     bankDetailsEn: account.accountNameEn,
     bankAccountNumber: account.accountNumber,
+    swiftCode: account.swiftCode,
   };
 }
 
@@ -123,13 +127,14 @@ bankAccountRoutes.post('/', async (c) => {
       makeDefault ? 1 : 0,
     ),
     c.env.DB.prepare(
-      'INSERT INTO bank_accounts(id,bank_name,account_name,account_name_en,account_number,is_default,active,sort_order,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+      'INSERT INTO bank_accounts(id,bank_name,account_name,account_name_en,account_number,swift_code,is_default,active,sort_order,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
     ).bind(
       accountId,
       input.bankName,
       input.accountName,
       input.accountNameEn,
       input.accountNumber,
+      input.swiftCode,
       makeDefault ? 1 : 0,
       makeDefault ? 1 : input.active ? 1 : 0,
       (existing?.top ?? -1) + 1,
@@ -157,12 +162,13 @@ bankAccountRoutes.patch('/:id', async (c) => {
       input.isDefault ? 1 : 0,
     ),
     c.env.DB.prepare(
-      'UPDATE bank_accounts SET bank_name=?,account_name=?,account_name_en=?,account_number=?,is_default=?,active=?,updated_at=? WHERE id=?',
+      'UPDATE bank_accounts SET bank_name=?,account_name=?,account_name_en=?,account_number=?,swift_code=?,is_default=?,active=?,updated_at=? WHERE id=?',
     ).bind(
       input.bankName,
       input.accountName,
       input.accountNameEn,
       input.accountNumber,
+      input.swiftCode,
       input.isDefault ? 1 : 0,
       input.active ? 1 : 0,
       new Date().toISOString(),

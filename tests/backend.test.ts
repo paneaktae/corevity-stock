@@ -3765,6 +3765,17 @@ describe('bank accounts', () => {
     expect(off.netPayable).toBe(1000);
   });
 
+  it('stores a SWIFT code in capitals and shows it on documents', async () => {
+    const created = await createAccount('Swift', { swiftCode: ' kasi th bk ' });
+    const list = await json<{ id: string; swiftCode: string }[]>(await request('/bank-accounts'));
+    expect(list.find((account) => account.id === created.id)?.swiftCode).toBe('KASITHBK');
+    expect((await request('/bank-accounts', 'POST', accountBody('Bad', { swiftCode: 'ABC' }))).status).toBe(422);
+    const buyer = await customer();
+    const item = await product('Swift Quote');
+    const quoted = await quote(buyer.id, item.id, { showBankAccount: true, bankAccountId: created.id });
+    expect(quoted.company.swiftCode).toBe('KASITHBK');
+  });
+
   it('gives invoices the quotation account and lets a draft change it', async () => {
     const db = await mf.getD1Database('DB');
     await db.prepare('UPDATE invoices SET bank_account_id=NULL').run();

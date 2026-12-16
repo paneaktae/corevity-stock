@@ -69,11 +69,13 @@ describe('invoice print layout', () => {
     expect(plain).toContain('Special discount');
     expect(plain).not.toContain('Quotation discount');
     const shown = quotationPrintHtml(withBank, {}, fonts, 'en', (v) => translate(v, 'en'), { title: 'Quotation', englishTitle: 'QUOTATION', secondDateLabel: 'Valid until', showBankAccount: true });
-    expect(shown).toContain('<strong>Bank account name</strong><p>Kasikornbank, Corevity Co., Ltd.</p>');
-    expect(shown).toContain('<strong>Bank account number</strong><p>123-4-56789-0</p>');
-    expect(shown).not.toContain('<strong>Bank</strong>');
+    expect(shown).toContain('<dt>Bank account name</dt><dd>Kasikornbank, Corevity Co., Ltd.</dd>');
+    expect(shown).toContain('<div class="payment-number">123-4-56789-0</div>');
+    expect(shown).not.toContain('class="payment-bank"');
     const named = quotationPrintHtml({ ...withBank, company: { ...withBank.company, bankName: 'Kasikornbank' } }, {}, fonts, 'en', (v) => translate(v, 'en'), { title: 'Quotation', englishTitle: 'QUOTATION', secondDateLabel: 'Valid until', showBankAccount: true });
-    expect(named).toContain('<strong>Bank</strong><p>Kasikornbank</p>');
+    expect(named).toContain('<div class="payment-bank">Kasikornbank</div>');
+    const swift = quotationPrintHtml({ ...withBank, company: { ...withBank.company, swiftCode: 'KASITHBK' } }, {}, fonts, 'en', (v) => translate(v, 'en'), { title: 'Quotation', englishTitle: 'QUOTATION', secondDateLabel: 'Valid until', showBankAccount: true });
+    expect(swift).toContain('<dt>SWIFT code</dt><dd>KASITHBK</dd>');
     expect(quotationPrintHtml(withBank, {}, fonts, 'th', (v) => translate(v, 'th'))).toContain('ส่วนลดพิเศษ');
   });
 
@@ -133,10 +135,10 @@ describe('invoice print layout', () => {
     expect(quotation).not.toContain('ชื่อบัญชีธนาคาร');
     const invoiceOptions = { title: 'Invoice', englishTitle: 'INVOICE', secondDateLabel: 'Due date', showBankAccount: true };
     const thai = quotationPrintHtml(withBank, {}, fonts, 'th', (v) => translate(v, 'th'), invoiceOptions);
-    expect(thai).toContain('<strong>ชื่อบัญชีธนาคาร</strong><p>บริษัท คอร์วิตี้ จำกัด</p>');
-    expect(thai).toContain('<strong>เลขที่บัญชีธนาคาร</strong><p>123-4-56789-0</p>');
+    expect(thai).toContain('<dt>ชื่อบัญชีธนาคาร</dt><dd>บริษัท คอร์วิตี้ จำกัด</dd>');
+    expect(thai).toContain('<div class="payment-number">123-4-56789-0</div>');
     const english = quotationPrintHtml(withBank, {}, fonts, 'en', (v) => v, invoiceOptions);
-    expect(english).toContain('<strong>Bank account name</strong><p>Corevity Co., Ltd.</p>');
-    expect(english).toContain('<strong>Bank account number</strong><p>123-4-56789-0</p>');
+    expect(english).toContain('<dt>Bank account name</dt><dd>Corevity Co., Ltd.</dd>');
+    expect(english).toContain('<div class="payment-number">123-4-56789-0</div>');
   });
 });

@@ -4614,3 +4614,13 @@ html[data-theme='dark'] .bank-account-list li.bank-account-default { background:
 .bank-name-input li button { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; padding: 7px 8px; border: 0; background: transparent; color: var(--text); text-align: left; }
 .bank-name-input li button:hover, .bank-name-input li button:focus-visible, .bank-name-input li[aria-selected='true'] button { background: var(--brand-soft); }
 .bank-name-input li small { display: block; color: var(--muted-text); font-size: 11px; font-weight: 400; }
+
+/* Payment information on quotation and invoice pages. */
+.payment-card { margin: 16px 0; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; }
+.payment-card h3 { margin: 0; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--page); color: var(--text); font-size: 12.5px; }
+.payment-card-body { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 12px 14px; }
+.payment-card-body > div { display: grid; gap: 2px; }
+.payment-card-number { color: var(--text); font-size: 17px; font-weight: 700; letter-spacing: .03em; font-variant-numeric: tabular-nums; }
+.payment-card dl { display: grid; flex: 1 1 220px; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; margin: 0; font-size: 13px; }
+.payment-card dt { color: var(--muted-text); }
+.payment-card dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; white-space: pre-line; }

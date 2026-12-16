@@ -14,6 +14,7 @@ const blank: BankAccountInput = {
   accountName: '',
   accountNameEn: '',
   accountNumber: '',
+  swiftCode: '',
   isDefault: false,
   active: true,
 };
@@ -22,6 +23,7 @@ const toInput = (account: BankAccount): BankAccountInput => ({
   accountName: account.accountName,
   accountNameEn: account.accountNameEn,
   accountNumber: account.accountNumber,
+  swiftCode: account.swiftCode,
   isDefault: account.isDefault,
   active: account.active,
 });
@@ -94,6 +96,7 @@ export function BankAccountsManager() {
               )}
               <strong>{bankAccountLabel(account) || t('Bank account')}</strong>
               {account.accountNameEn && <small>{account.accountNameEn}</small>}
+              {account.swiftCode && <small>SWIFT: {account.swiftCode}</small>}
               <small>
                 {!account.active && <span className="bank-account-tag">{t('Off')}</span>}
                 {account.usageCount > 0 && `${account.usageCount} ${t('documents')}`}
@@ -146,6 +149,9 @@ export function BankAccountsManager() {
             </div>
             <Field label={t('Bank account number')}>
               <input inputMode="numeric" required placeholder="123-4-56789-0" value={editing.form.accountNumber} onChange={(e) => update('accountNumber', e.target.value)} />
+            </Field>
+            <Field label={t('SWIFT code')}>
+              <input autoCapitalize="characters" maxLength={14} placeholder={t('8 or 11 characters, if any')} value={editing.form.swiftCode} onChange={(e) => update('swiftCode', e.target.value.toUpperCase())} />
             </Field>
             <Field label={`${t('Bank account name')} (ไทย)`}>
               <input required value={editing.form.accountName} onChange={(e) => update('accountName', e.target.value)} />

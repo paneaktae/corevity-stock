@@ -16,6 +16,8 @@ import { quotationItemTitle, type Quotation } from '../../shared/quotations';
 import { calculateQuotationTotals, fromMinor, toMinor } from '../../shared/quotation-money';
 import type { PrintableDocument, PrintOptions } from '../quotationPrint';
 import { BankAccountSelect } from '../components/BankAccountSelect';
+import { PaymentInfo } from '../components/PaymentInfo';
+import { bankLogoPath } from '../../shared/thai-banks';
 import { api, date, useData, useDebounce } from '../lib';
 import { t } from '../i18n';
 import { AddLink, Badge, Empty, ErrorBox, Field, Header, Loading } from '../components/ui';
@@ -313,6 +315,7 @@ export function InvoicePage() {
       const urls = [
         ...invoice.items.filter((item) => item.imageAvailable).map((item) => [`/api/invoices/${invoice.id}/items/${item.id}/image`, item.id] as const),
         ...(invoice.company.logoAvailable ? [[`/api/invoices/${invoice.id}/company-logo`, 'companyLogo'] as const] : []),
+        ...(bankLogoPath(invoice.company.bankName ?? '') ? [[bankLogoPath(invoice.company.bankName ?? '')!, 'bankLogo'] as const] : []),
       ];
       await Promise.all(urls.map(async ([url, key]) => {
         try {
@@ -380,6 +383,7 @@ export function InvoicePage() {
         {invoice.whtEnabled && <><div><span>{t('Withholding tax')} ({invoice.whtRate}%)</span><strong>-{formatCurrency(invoice.whtAmount, invoice.currency)}</strong></div><div className="quotation-grand-total"><span>{t('Net payable')}</span><strong>{formatCurrency(invoice.netPayable, invoice.currency)}</strong></div></>}
         {invoice.depositAmount > 0 && <><div><span>{t('Deposit')}</span><strong>{formatCurrency(invoice.depositAmount, invoice.currency)}</strong></div><div><span>{t('Balance due')}</span><strong>{formatCurrency(balance, invoice.currency)}</strong></div></>}
       </div>
+      <PaymentInfo company={invoice.company} />
       {([['Payment terms', invoice.paymentTerms, invoice.paymentTermsEn], ['Warranty terms', invoice.warrantyTerms, invoice.warrantyTermsEn]] as const).map(([label, thai, english]) => <BilingualTermText key={label} label={label} thai={thai} english={english} />)}
       {invoice.notes && <div className="quotation-detail-term"><strong>{t('Additional notes')}</strong><p>{invoice.notes}</p></div>}
       <InvoiceSlips invoice={invoice} onChange={reload} />

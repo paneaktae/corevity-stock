@@ -562,6 +562,7 @@ export const bankAccounts = sqliteTable('bank_accounts', {
   accountName: text('account_name').notNull().default(''),
   accountNameEn: text('account_name_en').notNull().default(''),
   accountNumber: text('account_number').notNull().default(''),
+  swiftCode: text('swift_code').notNull().default(''),
   isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
   active: integer('active', { mode: 'boolean' }).notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),

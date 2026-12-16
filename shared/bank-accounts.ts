@@ -8,6 +8,13 @@ export const bankAccountInput = z
     accountNumber: z.string().trim().min(1, 'Enter the account number.').max(100),
     isDefault: z.boolean().default(false),
     active: z.boolean().default(true),
+    /** SWIFT/BIC, 8 or 11 characters; spaces are removed. */
+    swiftCode: z
+      .string()
+      .max(30)
+      .transform((value) => value.replace(/\s/g, '').toUpperCase())
+      .pipe(z.string().regex(/^([A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?)?$/, 'Enter a SWIFT code of 8 or 11 characters.'))
+      .default(''),
   })
   .strict()
   .refine((value) => !value.isDefault || value.active, {
@@ -30,4 +37,5 @@ export type DocumentBankAccount = {
   accountName: string;
   accountNameEn: string;
   accountNumber: string;
+  swiftCode: string;
 };

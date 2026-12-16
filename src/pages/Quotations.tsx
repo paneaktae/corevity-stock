@@ -6,6 +6,8 @@ import type { Quotation, QuotationInput, QuotationItemInput, QuotationStatus } f
 import { quotationItemTitle, quotationStatuses } from '../../shared/quotations';
 import { calculateQuotationTotals, fromMinor, toMinor } from '../../shared/quotation-money';
 import { BankAccountSelect } from '../components/BankAccountSelect';
+import { PaymentInfo } from '../components/PaymentInfo';
+import { bankLogoPath } from '../../shared/thai-banks';
 import { api, date, useData, useDebounce } from '../lib';
 import { getLanguage, t } from '../i18n';
 import { AddLink, Badge, Empty, ErrorBox, Field, Header, Loading } from '../components/ui';
@@ -307,7 +309,7 @@ export function QuotationPage() {
     setAssetsBusy(true);
     const load=async()=>{
       const result:Record<string,string>={};
-      const urls=[...quote.items.filter((item)=>item.imageAvailable).map((item)=>[`/api/quotations/${quote.id}/items/${item.id}/image`,item.id] as const),...(quote.company.logoAvailable?[[`/api/quotations/${quote.id}/company-logo`,'companyLogo'] as const]:[])];
+      const urls=[...quote.items.filter((item)=>item.imageAvailable).map((item)=>[`/api/quotations/${quote.id}/items/${item.id}/image`,item.id] as const),...(quote.company.logoAvailable?[[`/api/quotations/${quote.id}/company-logo`,'companyLogo'] as const]:[]),...(bankLogoPath(quote.company.bankName??'')?[[bankLogoPath(quote.company.bankName??'')!,'bankLogo'] as const]:[])];
       await Promise.all(urls.map(async([url,key])=>{try{const response=await fetch(url);if(response.ok){const blob=await response.blob();result[key]=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob)})}}catch{/* Missing optional snapshot images are omitted from the PDF. */}}));
       if(active){setPdfAssets(result);setAssetsBusy(false)}
     };
@@ -331,7 +333,7 @@ export function QuotationPage() {
       <div className="quotation-detail-totals">{[[t('Subtotal'),quote.subtotal],[t('Special discount'),-quote.discount],[t('Delivery fee'),quote.deliveryFee],[t('Installation fee'),quote.installationFee],[t('Other charges'),quote.otherCharges],...(quote.vatEnabled?[[t('Before tax'),quote.beforeTax] as [string,number],[`${t('VAT')} (${quote.vatRate}%)`,quote.vatAmount] as [string,number]]:[])].map(([label,value])=><div key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value),quote.currency)}</strong></div>)}<div className="quotation-grand-total"><span>{t('Grand total')}</span><strong>{formatCurrency(quote.grandTotal,quote.currency)}</strong></div>{quote.whtEnabled&&<><div><span>{t('Withholding tax')} ({quote.whtRate}%)</span><strong>-{formatCurrency(quote.whtAmount,quote.currency)}</strong></div><div className="quotation-grand-total"><span>{t('Net payable')}</span><strong>{formatCurrency(quote.netPayable,quote.currency)}</strong></div></>}</div>
       {([['Payment terms',quote.paymentTerms,quote.paymentTermsEn],['Delivery terms',quote.deliveryTerms,quote.deliveryTermsEn],['Warranty terms',quote.warrantyTerms,quote.warrantyTermsEn]] as const).map(([label,thai,english])=><BilingualTermText key={label} label={label} thai={thai} english={english}/>)}
       {quote.notes&&<div className="quotation-detail-term"><strong>{t('Additional notes')}</strong><p>{quote.notes}</p></div>}
-      {quote.showBankAccount&&<div className="quotation-detail-term"><strong>{t('Bank account')}</strong><p>{[quote.company.bankName,quote.company.bankDetails,quote.company.bankAccountNumber].filter(Boolean).join(' · ')||t('Add the bank account in Settings.')}</p></div>}
+      {quote.showBankAccount&&<PaymentInfo company={quote.company}/>}
       <div className="quotation-status-actions"><h3>{t('Change status')}</h3><div>{quotationStatuses.filter((status)=>status!==quote.status).map((status)=><button key={status} type="button" disabled={busy} onClick={()=>void changeStatus(status)}>{t(status)}</button>)}</div></div>
       <div className="quotation-history"><h3>{t('Status history')}</h3>{quote.history.map((entry)=><div key={entry.id}><span>{date(entry.createdAt)}</span><strong>{entry.fromStatus?t(entry.fromStatus):t('Created')} → {t(entry.toStatus)}</strong><small>{entry.changedBy}</small></div>)}</div>
     </div>
