@@ -60,15 +60,15 @@ export function CommissionsPage() {
         <article className="panel finance-stat"><span>{t('Total profit')}</span><strong>{money(total((n) => n.profit))}</strong></article>
       </div>
       <section className="panel report-section">
-        <div className="report-table-wrap"><table className="report-table">
+        <div className="report-table-wrap"><table className="report-table commission-table">
           <thead><tr><th>{t('Commission note')}</th><th>{t('Customer')}</th><th>{t('Paid date')}</th><th>{t('Status')}</th><th className="num">{t('Profit')}</th><th className="num">{t('Commission')}</th></tr></thead>
           <tbody>{rows.map((note) => <tr key={note.id}>
-            <td><Link className="text-link" to={`/commissions/${note.id}`}><strong>{note.noteNumber}</strong></Link><small className="report-sub">{note.invoiceNumber}{note.edited ? ` · ${t('Edited')}` : ''}</small></td>
-            <td>{note.customerName}</td>
-            <td>{day(note.paidDate)}</td>
-            <td><CommissionState note={note} /></td>
-            <td className="num">{money(note.profit)}</td>
-            <td className="num">{money(note.commission)}</td>
+            <td className="commission-main"><Link className="text-link" to={`/commissions/${note.id}`}><strong>{note.noteNumber}</strong></Link><small className="report-sub">{note.invoiceNumber}{note.edited ? ` · ${t('Edited')}` : ''}</small></td>
+            <td data-label={t('Customer')}>{note.customerName}</td>
+            <td data-label={t('Paid date')}>{day(note.paidDate)}</td>
+            <td data-label={t('Status')}><CommissionState note={note} /></td>
+            <td className="num" data-label={t('Profit')}>{money(note.profit)}</td>
+            <td className="num" data-label={t('Commission')}>{money(note.commission)}</td>
           </tr>)}</tbody>
         </table></div>
       </section>

@@ -4528,3 +4528,37 @@ html[data-theme='dark'] .space-save.conflict, html[data-theme='dark'] .space-sav
 .commission-receive-panel { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }
 .commission-receive-panel > div:first-child { display: grid; gap: 0.35rem; justify-items: start; }
 .commission-receive { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: end; }
+
+/* Small screens and tablets: keep the top bar and list toolbars inside the page. */
+.signout-button { white-space: nowrap; }
+.quotation-toolbar { flex-wrap: wrap; }
+.quotation-toolbar .search { min-width: 220px; }
+@media (max-width: 1150px) {
+  /* Icons only; the text stays as the button's accessible name. */
+  .topbar .theme-option, .topbar .signout-button { font-size: 0; gap: 0; }
+  .topbar .theme-option, .topbar .signout-button { min-width: 40px; min-height: 40px; justify-content: center; }
+}
+@media (max-width: 1150px) and (min-width: 761px) {
+  .topbar > span { display: none; }
+}
+@media (max-width: 760px) {
+  .topbar .topbar-actions { flex: 1; min-width: 0; justify-content: flex-end; }
+  .quotation-toolbar .search { min-width: 0; }
+}
+@media (max-width: 700px) {
+  /* Commission notes as cards, so status and amounts are visible without scrolling sideways. */
+  .report-table.commission-table { min-width: 0; width: 100%; display: block; }
+  .commission-table thead { display: none; }
+  .commission-table tbody, .commission-table tr { display: block; width: 100%; }
+  .commission-table tr { padding: 10px 0; border-bottom: 1px solid var(--border); }
+  .commission-table td { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 3px 0; border: 0; text-align: right; white-space: normal; }
+  .commission-table td::before { content: attr(data-label); color: var(--muted, #718096); text-align: left; }
+  .commission-table td.commission-main { display: block; text-align: left; }
+  .commission-table td.commission-main::before { content: none; }
+}
+@media (max-width: 1150px) and (min-width: 761px) {
+  /* World clocks on their own row; beside the buttons they were cut off. */
+  .topbar { height: auto; flex-wrap: wrap; padding-top: 8px; padding-bottom: 8px; }
+  .topbar .topbar-actions { order: 1; margin-left: auto; }
+  .topbar .world-clocks { order: 2; flex: 1 0 100%; justify-content: flex-start; margin: 0; }
+}
