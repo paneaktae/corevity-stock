@@ -239,6 +239,16 @@ export type BilingualTerms = {
   warrantyTermsEn: string;
 };
 /**
+ * The stored English term, or the English default from Settings when the
+ * document has none and its Thai text is still the default.
+ */
+export function englishTerm(thai: string, english: string | undefined, defaultThai: string, defaultEnglish: string) {
+  if (english?.trim()) return english;
+  const same = (value: string) => value.replace(/\s+/g, ' ').trim();
+  return same(thai) && same(thai) === same(defaultThai) ? defaultEnglish : '';
+}
+
+/**
  * Picks a term for the document language: Thai uses the Thai text, English
  * uses the English text; either falls back to the other when it is empty.
  */

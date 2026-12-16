@@ -4650,8 +4650,10 @@ html[data-theme='dark'] .bank-account-list li.bank-account-default { background:
 .payment-card .warranty-table tr:last-child td { padding-bottom: 8px; }
 .payment-card .warranty-table td:first-child::before { content: '\2022'; margin-right: 7px; color: #c9782c; }
 .payment-card .warranty-table td:last-child { font-weight: 500; }
-.warranty-exclusions { padding: 8px 14px; border-top: 1px solid var(--border); font-size: 12px; }
-.warranty-exclusions h4 { margin: 0 0 3px; font-size: 12px; }
+.warranty-exclusions { font-size: 12px; }
+.warranty-card .warranty-exclusions h4 { margin: 0; padding: 7px 14px; border-top: 1px solid #f3cfa8; border-bottom: 1px solid #f3cfa8; background: #ffe3c7; color: #8a4a10; font-size: 12.5px; }
+.warranty-card .warranty-exclusions ul { padding: 7px 14px 8px 30px; list-style: disc; }
+html[data-theme='dark'] .warranty-card .warranty-exclusions h4 { background: #4a3018; color: #ffd8ae; }
 .warranty-exclusions ul, .warranty-set ul { margin: 0; padding-left: 16px; }
 .warranty-exclusions li::marker { color: #c9782c; }
 .warranty-set h4 { margin: 4px 0 0; font-size: 12px; }
@@ -4661,3 +4663,9 @@ html[data-theme='dark'] .bank-account-list li.bank-account-default { background:
 .warranty-exclusion-row { display: grid; grid-template-columns: minmax(0, 1fr) 40px; gap: 6px; }
 .warranty-exclusion-row input:nth-of-type(2) { grid-column: 1; }
 html[data-theme='dark'] .warranty-card h3 { background: #4a3018; color: #ffd8ae; }
+/* The same bullets and exclusion band in the form preview and the Settings cards. */
+.warranty-picker .warranty-table td:first-child::before, .warranty-set td:first-child::before { content: '\2022'; margin-right: 7px; color: #c9782c; }
+.warranty-picker .warranty-exclusions h4, .warranty-set h4 { margin: 4px 0 0; padding: 6px 10px; border-radius: 6px; background: #ffe3c7; color: #8a4a10; font-size: 12px; }
+.warranty-picker .warranty-exclusions ul, .warranty-set ul { padding: 4px 0 0 18px; list-style: disc; }
+.warranty-set ul li::marker { color: #c9782c; }
+html[data-theme='dark'] .warranty-picker .warranty-exclusions h4, html[data-theme='dark'] .warranty-set h4 { background: #4a3018; color: #ffd8ae; }

@@ -37,6 +37,7 @@ import {
 } from './quotations';
 import { attachmentMime } from './finance';
 import { parseWarranty } from '../shared/warranty';
+import { englishTerm } from '../shared/quotations';
 import { ensureCommissionNotes } from './commission';
 import {
   assertBankAccountChoice,
@@ -258,7 +259,7 @@ function toInvoice(
     whtAmount: fromMinor(row.wht_minor ?? 0),
     netPayable: fromMinor(row.grand_total_minor - (row.wht_minor ?? 0)),
     paymentTerms: row.payment_terms,
-    paymentTermsEn: row.payment_terms_en ?? '',
+    paymentTermsEn: englishTerm(row.payment_terms, row.payment_terms_en, profile?.payment_terms ?? '', profile?.payment_terms_en ?? ''),
     warrantyTerms: row.warranty_terms,
     warrantyTermsEn: row.warranty_terms_en ?? '',
     notes: row.notes,

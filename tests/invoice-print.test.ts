@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { quotationPrintHtml, type PrintableDocument } from '../src/quotationPrint';
 import { translate } from '../src/i18n';
+import { englishTerm } from '../shared/quotations';
 
 const doc = {
   quotationNumber: 'INV-2026-0001',
@@ -173,5 +174,12 @@ describe('invoice print layout', () => {
     expect(quotationPrintHtml(old, {}, fonts, 'th', (v) => v)).toContain('ข้อความรับประกันเดิม');
     const withSet = { ...old, warranty: { name: 'ชุดใหม่', exclusions: [], items: [{ name: 'มอเตอร์', duration: '6 เดือน', nameEn: '', durationEn: '' }] } };
     expect(quotationPrintHtml(withSet, {}, fonts, 'th', (v) => v)).not.toContain('ข้อความรับประกันเดิม');
+  });
+
+  it('uses the Settings English only while the Thai term is still the default', () => {
+    expect(englishTerm('มัดจำ 50%', '', 'มัดจำ  50%', '50% deposit')).toBe('50% deposit');
+    expect(englishTerm('มัดจำ 30%', '', 'มัดจำ 50%', '50% deposit')).toBe('');
+    expect(englishTerm('มัดจำ 50%', 'Half up front', 'มัดจำ 50%', '50% deposit')).toBe('Half up front');
+    expect(englishTerm('', '', '', 'x')).toBe('');
   });
 });

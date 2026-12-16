@@ -13,6 +13,7 @@ import {
   type QuotationItem,
   type QuotationSettingsInput,
   type QuotationStatus,
+  englishTerm,
 } from '../shared/quotations';
 import {
   assertBankAccountChoice,
@@ -296,8 +297,8 @@ function toQuote(
     paymentTerms: row.payment_terms,
     deliveryTerms: row.delivery_terms,
     warrantyTerms: row.warranty_terms,
-    paymentTermsEn: row.payment_terms_en ?? '',
-    deliveryTermsEn: row.delivery_terms_en ?? '',
+    paymentTermsEn: englishTerm(row.payment_terms, row.payment_terms_en, profile?.payment_terms ?? '', profile?.payment_terms_en ?? ''),
+    deliveryTermsEn: englishTerm(row.delivery_terms, row.delivery_terms_en, profile?.delivery_terms ?? '', profile?.delivery_terms_en ?? ''),
     warrantyTermsEn: row.warranty_terms_en ?? '',
     showBankAccount: !!row.show_bank_account,
     bankAccountId: row.bank_account_id ?? null,
