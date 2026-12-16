@@ -1535,5 +1535,11 @@
   "Remove your signature?": "ลบลายเซ็นของคุณ?",
   "Unable to read that image.": "อ่านไฟล์รูปนี้ไม่ได้",
   "The signature image is too large.": "รูปลายเซ็นมีขนาดใหญ่เกินไป",
-  "The signature must be a PNG image.": "ลายเซ็นต้องเป็นรูป PNG"
+  "The signature must be a PNG image.": "ลายเซ็นต้องเป็นรูป PNG",
+  "Record the deposit": "บันทึกการรับมัดจำ",
+  "Deposit received": "ยอดมัดจำที่ได้รับ",
+  "Enter an amount above zero and not more than the net payable.": "กรอกยอดมากกว่า 0 และไม่เกินยอดชำระสุทธิ",
+  "These products will be reserved for": "สินค้าเหล่านี้จะถูกจองให้",
+  "Confirm deposit": "ยืนยันรับมัดจำ",
+  "Deposit cannot be more than the net payable.": "ยอดมัดจำต้องไม่เกินยอดชำระสุทธิ"
 }

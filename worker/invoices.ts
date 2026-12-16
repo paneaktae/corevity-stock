@@ -759,7 +759,11 @@ invoiceRoutes.patch('/:id', async (c) => {
  */
 invoiceRoutes.post('/:id/status', async (c) => {
   const parsed = z
-    .object({ status: z.enum(invoiceStatuses) })
+    .object({
+      status: z.enum(invoiceStatuses),
+      /** Amount received, recorded when the deposit is marked complete. */
+      depositAmount: z.number().finite().positive().max(1_000_000_000).optional(),
+    })
     .safeParse(await c.req.json());
   if (!parsed.success) fail(422, 'Choose a valid invoice status.');
   const next = parsed.data.status;
@@ -775,6 +779,13 @@ invoiceRoutes.post('/:id/status', async (c) => {
       fail(409, `Cancel the delivery notes for this invoice first: ${deliveries.join(', ')}.`);
   }
 
+  let depositMinor = row.deposit_minor;
+  if (next === 'DEPOSIT_COMPLETE' && parsed.data.depositAmount !== undefined) {
+    depositMinor = toMinor(parsed.data.depositAmount);
+    if (depositMinor > row.grand_total_minor - (row.wht_minor ?? 0))
+      fail(422, 'Deposit cannot be more than the net payable.');
+  }
+
   const email = authEmail(c);
   const now = timestamp();
   // Every statement after the status update only runs if this request made it.
@@ -782,8 +793,8 @@ invoiceRoutes.post('/:id/status', async (c) => {
   const guardArgs = [invoiceId, next, now] as const;
   const statements: D1PreparedStatement[] = [
     database
-      .prepare('UPDATE invoices SET status=?,updated_at=? WHERE id=? AND status=?')
-      .bind(next, now, invoiceId, row.status),
+      .prepare('UPDATE invoices SET status=?,deposit_minor=?,updated_at=? WHERE id=? AND status=?')
+      .bind(next, depositMinor, now, invoiceId, row.status),
     database
       .prepare(
         `INSERT INTO invoice_status_history(id,invoice_id,from_status,to_status,changed_by,created_at) SELECT ?,?,?,?,?,? WHERE ${guard}`,

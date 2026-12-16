@@ -4001,3 +4001,26 @@ describe('my signature', () => {
     expect((await json<Quotation>(await request(`/quotations/${created.id}`))).issuer?.signature).toBe('');
   });
 });
+
+describe('deposit amount', () => {
+  it('records the received deposit when the deposit is marked complete', async () => {
+    const buyer = await customer();
+    const item = await product('Deposit Amount');
+    const quote = await json<Quotation>(await request('/quotations', 'POST', {
+      customerId: buyer.id, issueDate: '2026-12-16', validUntil: '2027-01-16', currency: 'THB',
+      items: [{ productId: item.id, imageId: null, displayName: 'D', description: '', quantity: 1, unitPrice: 1000, discount: 0 }],
+      discount: 0, deliveryFee: 0, installationFee: 0, otherCharges: 0, vatEnabled: false, vatRate: 7, taxMode: 'EXCLUSIVE',
+      paymentTerms: '', deliveryTerms: '', warrantyTerms: '', notes: '',
+    }));
+    const invoice = await json<Invoice>(await request('/invoices', 'POST', { quotationId: quote.id }));
+    const status = (body: Record<string, unknown>) => request(`/invoices/${invoice.id}/status`, 'POST', body);
+    expect((await status({ status: 'ISSUED' })).status).toBe(200);
+    expect((await status({ status: 'DEPOSIT_COMPLETE', depositAmount: 1001 })).status).toBe(422);
+    expect((await status({ status: 'DEPOSIT_COMPLETE', depositAmount: 0 })).status).toBe(422);
+    const saved = await json<Invoice>(await status({ status: 'DEPOSIT_COMPLETE', depositAmount: 300 }));
+    expect(saved.status).toBe('DEPOSIT_COMPLETE');
+    expect(saved.depositAmount).toBe(300);
+    const listed = await json<{ id: string; balanceDue: number }[]>(await request('/invoices'));
+    expect(listed.find((entry) => entry.id === invoice.id)?.balanceDue).toBe(700);
+  });
+});

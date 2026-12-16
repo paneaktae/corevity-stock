@@ -20,6 +20,7 @@ import { PaymentInfo } from '../components/PaymentInfo';
 import { WarrantyInfo, WarrantyPicker } from '../components/Warranty';
 import { bankLogoPath } from '../../shared/thai-banks';
 import { PreviewDialog } from '../components/PreviewDialog';
+import { DepositDialog } from '../components/DepositDialog';
 import { api, date, useData, useDebounce } from '../lib';
 import { t } from '../i18n';
 import { AddLink, Badge, Empty, ErrorBox, Field, Header, Loading } from '../components/ui';
@@ -57,8 +58,6 @@ function confirmMessage(invoice: Invoice, next: InvoiceStatus) {
     .filter((item) => item.productId)
     .map((item) => `• ${item.sku} ${quotationItemTitle(item.productName, item.specification)}`)
     .join('\n');
-  if (next === 'DEPOSIT_COMPLETE')
-    return `${t('Mark the deposit as complete? These products will be reserved for')} ${customerName(invoice)}:\n\n${products}`;
   if (next === 'PAYMENT_COMPLETE')
     return `${t('Mark the payment as complete? These products will be marked sold to')} ${customerName(invoice)}:\n\n${products}\n\n${t('This cannot be undone.')}`;
   if (next === 'CANCELLED' && invoice.status === 'DEPOSIT_COMPLETE')
@@ -305,6 +304,7 @@ export function InvoicePage() {
   const { data: invoice, error, reload } = useData<Invoice>(`/invoices/${id}`);
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [askDeposit, setAskDeposit] = useState(false);
   const [showPdf, setShowPdf] = useState(false);
   const [pdfAssets, setPdfAssets] = useState<Record<string, string>>({});
   const [assetsBusy, setAssetsBusy] = useState(false);
@@ -340,12 +340,23 @@ export function InvoicePage() {
   if (!invoice) return <><ErrorBox message={error} />{!error && <Loading />}</>;
   const current = invoice;
   async function changeStatus(next: InvoiceStatus) {
+    // A deposit is confirmed in its own popup, which also records the amount.
+    if (next === 'DEPOSIT_COMPLETE') { setActionError(''); setAskDeposit(true); return; }
     const message = confirmMessage(current, next);
     if (message && !window.confirm(message)) return;
     setBusy(true); setActionError('');
     try { await api(`/invoices/${current.id}/status`, { method: 'POST', body: JSON.stringify({ status: next }) }); reload(); }
     catch (e) { setActionError(localizeStockError((e as Error).message)); }
     finally { setBusy(false); }
+  }
+  async function recordDeposit(depositAmount: number) {
+    try {
+      await api(`/invoices/${current.id}/status`, { method: 'POST', body: JSON.stringify({ status: 'DEPOSIT_COMPLETE', depositAmount }) });
+    } catch (e) {
+      throw new Error(localizeStockError((e as Error).message), { cause: e });
+    }
+    setAskDeposit(false);
+    reload();
   }
   async function remove() {
     const message = current.status === 'DEPOSIT_COMPLETE'
@@ -396,6 +407,15 @@ export function InvoicePage() {
       </div>
       <div className="quotation-history"><h3>{t('Status history')}</h3>{invoice.history.map((entry) => <div key={entry.id}><span>{date(entry.createdAt)}</span><strong>{entry.fromStatus ? t(entry.fromStatus) : t('Created')} → {t(entry.toStatus)}</strong><small>{entry.changedBy}</small></div>)}</div>
     </div>
+    {askDeposit && <DepositDialog
+      currency={invoice.currency}
+      netPayable={invoice.netPayable}
+      initialAmount={invoice.depositAmount}
+      customer={customerName(invoice)}
+      products={invoice.items.filter((item) => item.productId).map((item) => `${item.sku} ${quotationItemTitle(item.productName, item.specification)}`)}
+      onConfirm={recordDeposit}
+      onClose={() => setAskDeposit(false)}
+    />}
     {showPdf && <PreviewDialog onClose={()=>setShowPdf(false)}>{assetsBusy ? <Loading /> : <Suspense fallback={<Loading />}><Pdf quote={printable(invoice)} assets={pdfAssets} options={invoicePrintOptions(invoice)} downloadLabel="Download HTML invoice" /></Suspense>}</PreviewDialog>}
     </div>
   </>;
