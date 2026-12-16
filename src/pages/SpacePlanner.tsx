@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Copy, Layers, Maximize2, Minimize2, Plus, RotateCw, Search, Trash2, UploadCloud } from 'lucide-react';
+import { ArrowLeft, Box, Copy, Layers, Maximize2, Minimize2, Plus, RotateCw, Search, Trash2, UploadCloud } from 'lucide-react';
 import { ErrorBox, Header, Loading } from '../components/ui';
 import { localized, useLanguage } from '../i18n';
 import { api, ApiError, useData } from '../lib';
 import type { Product } from '../../shared/schemas';
 import { spaceLayoutInput, spaceLayoutLimits, type SpaceFloor, type SpaceLayout, type SpaceLayoutInput, type SpaceLayoutItem } from '../../shared/space-layouts';
+
+// The 3D library is only downloaded when someone opens the 3D view.
+const Space3D = lazy(() => import('../components/space3d/Space3D'));
 
 /** All lengths are stored in whole centimetres so snapping and overlap checks stay exact. */
 type MachineType = { key: string; en: string; th: string; w: number; d: number; tone: number };
@@ -382,6 +385,7 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [inventoryId, setInventoryId] = useState('');
   const [fullscreen, setFullscreen] = useState(false);
+  const [view3d, setView3d] = useState(false);
   const svgRef = useRef<SVGSVGElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: string; dx: number; dy: number; pointerId: number } | null>(null);
@@ -643,6 +647,9 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
               <div className={`space-density ${analysis.density.tone}`}>
                 {language === 'th' ? analysis.density.th : analysis.density.en} · {Math.round(analysis.usedPercent)}%
               </div>
+              <button type="button" className={view3d ? 'primary' : ''} aria-pressed={view3d} onClick={() => setView3d((value) => !value)}>
+                <Box size={16} /><span>{view3d ? localized('2D plan', 'ผัง 2 มิติ') : localized('3D view', 'ดู 3 มิติ')}</span>
+              </button>
               <button type="button" onClick={() => {
                 if (document.fullscreenElement) void document.exitFullscreen();
                 else void stageRef.current?.requestFullscreen?.();
@@ -652,7 +659,25 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
               <div className="space-meter-machines" style={{ width: `${Math.min(analysis.footprintPercent, 100)}%` }} />
               <div className="space-meter-walk" style={{ width: `${Math.min(analysis.usedPercent - analysis.footprintPercent, 100)}%` }} />
             </div>
-            <div className="space-canvas">
+            {view3d && (
+              <Suspense fallback={<Loading />}>
+                <Space3D
+                  roomW={roomW}
+                  roomD={roomD}
+                  items={floor.items}
+                  overlapping={analysis.overlapping}
+                  labels={{
+                    angle: localized('Angle', 'มุมเฉียง'),
+                    top: localized('Top', 'มุมบน'),
+                    eye: localized('Eye level', 'ระดับสายตา'),
+                    names: localized('Show names', 'แสดงชื่อ'),
+                    hint: localized('Drag to turn, scroll or pinch to zoom, right-drag or two fingers to move. Arrange machines in the 2D plan.', 'ลากเพื่อหมุน เลื่อนล้อหรือใช้สองนิ้วเพื่อซูม คลิกขวาลากหรือลากสองนิ้วเพื่อเลื่อน จัดวางเครื่องในผัง 2 มิติ'),
+                    unsupported: localized('This browser cannot show 3D.', 'เบราว์เซอร์นี้แสดงภาพ 3 มิติไม่ได้'),
+                  }}
+                />
+              </Suspense>
+            )}
+            <div className="space-canvas" hidden={view3d}>
               <svg
                 ref={svgRef}
                 viewBox={`${-pad} ${-pad} ${roomW + pad * 1.6} ${roomD + pad * 1.6}`}
@@ -690,7 +715,7 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
                 })}
               </svg>
             </div>
-            <div className="space-legend">
+            <div className="space-legend" hidden={view3d}>
               <span><i className="legend-machine" />{localized('Machine', 'เครื่อง')}</span>
               {clearance > 0 && <span><i className="legend-walk" />{localized('Walking space', 'ระยะเดิน')} {metres(clearance)} m</span>}
               <span><i className="legend-cramped" />{localized('Too close', 'ชิดเกินไป')}</span>

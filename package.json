@@ -29,6 +29,7 @@
     "react-dom": "^19.3.0",
     "react-router-dom": "^7.18.4",
     "read-excel-file": "^5.8.8",
+    "three": "^0.187.0",
     "zod": "^4.6.5"
   },
   "devDependencies": {
@@ -39,6 +40,7 @@
     "@types/node": "^26.6.4",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.2",
     "esbuild": "^0.28.2",
     "eslint": "^10.12.0",
