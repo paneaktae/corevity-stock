@@ -3812,6 +3812,7 @@ describe('commission notes', () => {
     id: string;
     noteNumber: string;
     invoiceId: string;
+    sale: number;
     profit: number;
     commission: number;
     edited: boolean;
@@ -3854,6 +3855,7 @@ describe('commission notes', () => {
     const mine = listed.filter((note) => note.invoiceId === invoice.id);
     expect(mine).toHaveLength(1);
     // Sale 1000 + 200 delivery - 50 discount = 1150 before VAT; cost 100.
+    expect(mine[0].sale).toBe(1150);
     expect(mine[0].profit).toBe(1050);
     expect(mine[0].commission).toBe(157.5);
     expect(mine[0].noteNumber).toMatch(/^COM-\d{4}-\d{4}$/);

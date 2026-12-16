@@ -136,6 +136,7 @@ function toListItem(row: NoteRow): CommissionListItem {
     invoiceNumber: row.invoice_number,
     customerName: customer.companyName || customer.name || '',
     paidDate: row.paid_date,
+    sale: calculateCommission(JSON.parse(row.data) as CommissionData).sale,
     profit: row.profit_minor / 100,
     commission: row.commission_minor / 100,
     edited: !!row.edited,

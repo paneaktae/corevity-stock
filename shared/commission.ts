@@ -112,6 +112,8 @@ export type CommissionListItem = {
   invoiceNumber: string;
   customerName: string;
   paidDate: string;
+  /** Sale amount before VAT, after discount, including charges. */
+  sale: number;
   profit: number;
   commission: number;
   edited: boolean;
