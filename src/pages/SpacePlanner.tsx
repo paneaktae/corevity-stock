@@ -6,41 +6,21 @@ import { ErrorBox, Header, Loading } from '../components/ui';
 import { localized, useLanguage } from '../i18n';
 import { api, ApiError, useData } from '../lib';
 import type { Product } from '../../shared/schemas';
+import { equipment, equipmentGroups, type EquipmentGroup } from '../../shared/space-equipment';
 import { spaceLayoutInput, spaceLayoutLimits, type SpaceFloor, type SpaceLayout, type SpaceLayoutInput, type SpaceLayoutItem } from '../../shared/space-layouts';
 
 // The 3D library is only downloaded when someone opens the 3D view.
 const Space3D = lazy(() => import('../components/space3d/Space3D'));
 
 /** All lengths are stored in whole centimetres so snapping and overlap checks stay exact. */
-type MachineType = { key: string; en: string; th: string; w: number; d: number; tone: number };
+type MachineType = { key: string; en: string; th: string; w: number; d: number; tone: number; group: EquipmentGroup };
 type Placed = SpaceLayoutItem;
 type Floor = SpaceFloor;
 type Design = SpaceLayout;
 
-// Typical commercial footprints (width × depth). Every placed machine can be resized.
-const machineTypes: MachineType[] = [
-  { key: 'Treadmills', en: 'Treadmill', th: 'ลู่วิ่ง', w: 90, d: 210, tone: 0 },
-  { key: 'Skill Mill', en: 'Skill Mill', th: 'ลู่วิ่งไม่ใช้มอเตอร์', w: 90, d: 190, tone: 0 },
-  { key: 'ClimbMill', en: 'ClimbMill', th: 'เครื่องปีนบันได', w: 90, d: 160, tone: 0 },
-  { key: 'Elliptical', en: 'Elliptical', th: 'เครื่องเดินวงรี', w: 75, d: 200, tone: 0 },
-  { key: 'Recumbent Bike', en: 'Recumbent bike', th: 'จักรยานเอนปั่น', w: 70, d: 170, tone: 1 },
-  { key: 'Upright Bike', en: 'Upright bike', th: 'จักรยานนั่งตรง', w: 60, d: 110, tone: 1 },
-  { key: 'Spinning Bike', en: 'Spinning bike', th: 'จักรยานสปิน', w: 55, d: 120, tone: 1 },
-  { key: 'Air Bike', en: 'Air bike', th: 'จักรยานแรงต้านลม', w: 65, d: 130, tone: 1 },
-  { key: 'Arm Bike', en: 'Arm bike', th: 'เครื่องปั่นแขน', w: 70, d: 110, tone: 1 },
-  { key: 'Rowwing', en: 'Rower', th: 'เครื่องกรรเชียงบก', w: 60, d: 240, tone: 1 },
-  { key: 'Ski', en: 'Ski trainer', th: 'เครื่องจำลองสกี', w: 60, d: 130, tone: 1 },
-  { key: 'Stepper', en: 'Stepper', th: 'เครื่องสเต็ป', w: 70, d: 120, tone: 1 },
-  { key: 'Machine Pin', en: 'Pin-loaded machine', th: 'เครื่องเวทแบบสลัก', w: 120, d: 160, tone: 2 },
-  { key: 'Plate Load', en: 'Plate-loaded machine', th: 'เครื่องเวทใส่แผ่น', w: 140, d: 190, tone: 2 },
-  { key: 'Station/Cable/Smith', en: 'Cable / Smith station', th: 'เคเบิล / สมิท', w: 220, d: 150, tone: 2 },
-  { key: 'Rack', en: 'Power rack', th: 'แร็ค', w: 220, d: 160, tone: 3 },
-  { key: 'Barbell+Rack', en: 'Barbell rack', th: 'ชั้นวางบาร์เบล', w: 150, d: 70, tone: 3 },
-  { key: 'Dumbbell+Rack', en: 'Dumbbell rack', th: 'ชั้นวางดัมเบล', w: 200, d: 70, tone: 3 },
-  { key: 'Bench', en: 'Bench', th: 'ม้านั่ง', w: 65, d: 140, tone: 3 },
-  { key: 'Pilatis', en: 'Pilates reformer', th: 'พิลาทิส รีฟอร์มเมอร์', w: 70, d: 240, tone: 4 },
-  { key: 'Other', en: 'Custom item', th: 'อุปกรณ์อื่น', w: 100, d: 100, tone: 4 },
-];
+// Every placed machine can be resized; colours follow the equipment group.
+const toneByGroup = new Map<string, number>(equipmentGroups.map((group) => [group.key, group.tone]));
+const machineTypes: MachineType[] = equipment.map((entry) => ({ ...entry, tone: toneByGroup.get(entry.group) ?? 4 }));
 const typeByKey = new Map(machineTypes.map((type) => [type.key, type]));
 const roomPresets: [number, number][] = [[2, 2], [3, 4], [4, 5], [5, 6], [6, 8], [8, 10], [10, 12], [12, 20]];
 const clearanceOptions = [0, 30, 60, 100];
@@ -386,6 +366,8 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
   const [inventoryId, setInventoryId] = useState('');
   const [fullscreen, setFullscreen] = useState(false);
   const [view3d, setView3d] = useState(false);
+  const [group, setGroup] = useState<EquipmentGroup | ''>('cardio');
+  const [search, setSearch] = useState('');
   const svgRef = useRef<SVGSVGElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: string; dx: number; dy: number; pointerId: number } | null>(null);
@@ -594,8 +576,23 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
 
           <section className="panel space-card">
             <h2>{localized('Add machines', 'เพิ่มเครื่อง')} <small className="space-muted">→ {floor.name}</small></h2>
+            <label className="space-library-search">
+              <Search size={15} aria-hidden="true" />
+              <input type="search" value={search} aria-label={localized('Search equipment', 'ค้นหาอุปกรณ์')} placeholder={localized('Search equipment', 'ค้นหาอุปกรณ์')} onChange={(event) => setSearch(event.target.value)} />
+            </label>
+            <div className="space-library-groups" role="group" aria-label={localized('Equipment group', 'หมวดอุปกรณ์')}>
+              {[{ key: '' as const, en: 'All', th: 'ทั้งหมด' }, ...equipmentGroups].map((entry) => (
+                <button key={entry.key || 'all'} type="button" aria-pressed={!search && group === entry.key} onClick={() => { setSearch(''); setGroup(entry.key); }}>
+                  {language === 'th' ? entry.th : entry.en}
+                </button>
+              ))}
+            </div>
             <div className="space-library">
-              {machineTypes.map((type) => (
+              {machineTypes.filter((type) => {
+                const needle = search.trim().toLowerCase();
+                // A search looks through every group.
+                return needle ? `${type.en} ${type.th} ${type.key}`.toLowerCase().includes(needle) : !group || type.group === group;
+              }).map((type) => (
                 <button key={type.key} type="button" className={`space-library-item tone-${type.tone}`} onClick={() => addType(type)}>
                   <span>{language === 'th' ? type.th : type.en}</span>
                   <small>{metres(type.w)}×{metres(type.d)} m</small>

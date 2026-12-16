@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { equipment } from '../../../shared/space-equipment';
 
 /**
  * Simplified, recognisable models of the equipment types in the space designer.
@@ -407,6 +408,9 @@ const other: Builder = (g, w, d) => {
   box(g, [w * 0.94, 0.05, d * 0.94], [0, 0.72, 0], m.accent);
 };
 
+export const toolkit = { THREE, add, box, tube, disc, ring, console_, sides, saddle, feet, barbell, dumbbell, weightStack, material, materials };
+export type { Builder };
+
 const builders: Record<string, Builder> = {
   Treadmills: treadmill,
   'Skill Mill': skillMill,
@@ -431,17 +435,17 @@ const builders: Record<string, Builder> = {
   Other: other,
 };
 
-/** Machines whose normal footprint is wider than it is deep. */
-const wideTypes = new Set(['Station/Cable/Smith', 'Rack', 'Barbell+Rack', 'Dumbbell+Rack']);
+const normalShape = new Map(equipment.map((entry) => [entry.key, Math.sign(entry.w - entry.d)]));
 
 /**
  * The model for a placed item. The floor plan only stores width and depth, so a
  * footprint turned against the type's normal shape means the item was rotated.
  */
-export function equipmentModel(type: string, width: number, depth: number) {
+export function equipmentModel(type: string, width: number, depth: number, extra: Record<string, Builder> = {}) {
   const group = new THREE.Group();
-  const builder = builders[type] ?? other;
-  const turned = builder !== other && width !== depth && (width > depth) !== wideTypes.has(type);
+  const builder = builders[type] ?? extra[type] ?? other;
+  const shape = normalShape.get(type) ?? 0;
+  const turned = shape !== 0 && Math.sign(width - depth) === -shape;
   const inner = new THREE.Group();
   builder(inner, turned ? depth : width, turned ? width : depth);
   if (turned) inner.rotation.y = Math.PI / 2;

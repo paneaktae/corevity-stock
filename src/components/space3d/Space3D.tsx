@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { equipmentModel } from './models';
+import { extraModels } from './extra';
 
 type Item = { id: string; type: string; label: string; x: number; y: number; w: number; d: number };
 type View = 'angle' | 'top' | 'eye';
@@ -117,7 +118,7 @@ export default function Space3D({
       const x = (item.x + item.w / 2) / 100;
       const z = (item.y + item.d / 2) / 100;
       if (overlapping.has(item.id)) flat(item.w / 100, item.d / 100, 0xd9534f, x, z, 0.006);
-      const model = equipmentModel(item.type, item.w / 100, item.d / 100);
+      const model = equipmentModel(item.type, item.w / 100, item.d / 100, extraModels);
       model.position.set(x, 0, z);
       scene.add(model);
       if (showNames) {

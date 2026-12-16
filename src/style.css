@@ -4708,3 +4708,12 @@ html[data-theme='dark'] .warranty-picker .warranty-exclusions h4, html[data-them
 .space3d-hint { margin: 0; color: var(--muted-text); font-size: 12px; }
 :fullscreen .space3d-view { height: calc(100vh - 190px); }
 .space-canvas[hidden], .space-legend[hidden] { display: none !important; }
+
+/* Equipment library: search, group chips and a scrolling list. */
+.tone-5 { --space-tone: #c0455b; } .tone-6 { --space-tone: #b0589a; }
+.space-library-search { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--muted-text); }
+.space-library-search input { flex: 1; min-width: 0; }
+.space-library-groups { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.space-library-groups button { min-height: 30px; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; }
+.space-library-groups button[aria-pressed='true'] { border-color: var(--brand-blue); background: var(--brand-blue); color: #fff; }
+.space-library { max-height: 380px; overflow-y: auto; align-content: start; }
