@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { CheckCircle2 } from 'lucide-react';
 import { api, useData } from '../lib';
 import { t } from '../i18n';
 import { ErrorBox, Field, Loading } from './ui';
@@ -74,12 +75,17 @@ export function BankAccountsManager() {
       {data.length === 0 && <p className="muted">{t('No bank accounts yet.')}</p>}
       <ul className="bank-account-list">
         {data.map((account) => (
-          <li key={account.id} className={account.active ? '' : 'bank-account-off'}>
+          <li key={account.id} className={account.isDefault ? 'bank-account-default' : account.active ? '' : 'bank-account-off'}>
             <div>
+              {account.isDefault && (
+                <span className="bank-account-badge">
+                  <CheckCircle2 size={15} aria-hidden="true" />
+                  {t('Default bank account')}
+                </span>
+              )}
               <strong>{bankAccountLabel(account) || t('Bank account')}</strong>
               {account.accountNameEn && <small>{account.accountNameEn}</small>}
               <small>
-                {account.isDefault && <span className="bank-account-tag">{t('Default')}</span>}
                 {!account.active && <span className="bank-account-tag">{t('Off')}</span>}
                 {account.usageCount > 0 && `${account.usageCount} ${t('documents')}`}
               </small>

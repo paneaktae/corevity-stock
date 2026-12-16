@@ -1482,5 +1482,6 @@
   "No commission notes match": "ไม่พบใบคอมตามตัวกรองนี้",
   "Try another status or month.": "ลองเลือกสถานะหรือเดือนอื่น",
   "All months": "ทุกเดือน",
-  "Customer paid on": "ลูกค้าชำระครบเมื่อ"
+  "Customer paid on": "ลูกค้าชำระครบเมื่อ",
+  "Default bank account": "บัญชีเริ่มต้น (ใช้อัตโนมัติ)"
 }

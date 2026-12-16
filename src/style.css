@@ -4512,6 +4512,9 @@ html[data-theme='dark'] .space-save.conflict, html[data-theme='dark'] .space-sav
 .bank-account-list li > div:first-child { display: grid; gap: 0.15rem; min-width: 0; }
 .bank-account-list small { color: var(--muted, #666); }
 .bank-account-off { opacity: 0.6; }
+.bank-account-list li.bank-account-default { border: 2px solid #1d8a4a; background: #eef8f1; }
+.bank-account-list .bank-account-badge { display: inline-flex; align-items: center; justify-self: start; gap: 5px; margin-bottom: 4px; padding: 3px 10px; border-radius: 999px; background: #1d8a4a; color: #fff; font-size: 12px; font-weight: 700; }
+html[data-theme='dark'] .bank-account-list li.bank-account-default { background: #13291d; }
 .bank-account-tag { display: inline-block; margin-right: 0.4rem; padding: 0 0.45rem; border-radius: 999px; background: var(--soft, #eee); font-size: 0.75rem; }
 .bank-account-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .bank-account-form { display: grid; gap: 0.75rem; margin-top: 0.5rem; }
