@@ -4569,7 +4569,12 @@ html[data-theme='dark'] .space-save.conflict, html[data-theme='dark'] .space-sav
 .commission-money { display: grid; justify-items: end; gap: 1px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .commission-money > span { color: var(--muted-text); font-size: 11px; }
 .commission-money > strong { margin-bottom: 3px; color: var(--brand-blue); font-size: 22px; }
-html[data-theme='dark'] .commission-state { background: #22314a; color: #cfdbec; }
+/* Status tabs use the same colour as the status on each row. */
+.commission-tabs button.commission-tab-waiting_delivery { border-color: #f1ddb0; background: #fff4de; color: #8a5a00; }
+.commission-tabs button.commission-tab-pending { border-color: #f3c4c4; background: #fdecec; color: #a32020; }
+.commission-tabs button.commission-tab-received { border-color: #bfe0c9; background: #e6f5ea; color: #1d6b35; }
+.commission-tabs button.commission-tab-none { border-color: #d9dde3; background: #eef0f3; color: #444; }
+.commission-tabs button[class^='commission-tab-'][aria-pressed='true'] { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; font-weight: 700; }
 @media (max-width: 600px) {
   .commission-overview { grid-template-columns: 1fr 1fr; }
   .commission-overview .commission-hero { grid-column: 1 / -1; }

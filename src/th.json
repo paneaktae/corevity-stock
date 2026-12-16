@@ -1481,5 +1481,6 @@
   "The received date cannot be in the future.": "วันที่ได้รับต้องไม่เป็นวันในอนาคต",
   "No commission notes match": "ไม่พบใบคอมตามตัวกรองนี้",
   "Try another status or month.": "ลองเลือกสถานะหรือเดือนอื่น",
-  "All months": "ทุกเดือน"
+  "All months": "ทุกเดือน",
+  "Customer paid on": "ลูกค้าชำระครบเมื่อ"
 }

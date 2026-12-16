@@ -57,7 +57,7 @@ export function CommissionsPage() {
         <div className="commission-tabs" role="group" aria-label={t('Status')}>
           {(['', ...commissionStatuses] as const).map((value) => {
             const count = value ? data.filter((note) => note.status === value).length : data.length;
-            return <button type="button" key={value || 'all'} aria-pressed={status === value} onClick={() => setParams(value ? { status: value } : {})}>
+            return <button type="button" key={value || 'all'} className={value ? `commission-tab-${value.toLowerCase()}` : undefined} aria-pressed={status === value} onClick={() => setParams(value ? { status: value } : {})}>
               {t(value ? commissionStatusLabels[value] : 'All')}<em>{count}</em>
             </button>;
           })}
@@ -73,7 +73,7 @@ export function CommissionsPage() {
             <div className="commission-who">
               <strong>{note.customerName}</strong>
               <small>{note.noteNumber} · {note.invoiceNumber}{note.edited ? ` · ${t('Edited')}` : ''}</small>
-              <div><CommissionState note={note} /><small>{t('Paid date')} {day(note.paidDate)}</small></div>
+              <div><CommissionState note={note} /><small>{t('Customer paid on')} {day(note.paidDate)}</small></div>
             </div>
             <div className="commission-money">
               <span>{t('Commission')}</span>
@@ -141,7 +141,7 @@ export function CommissionPage() {
   </div>;
   return <>
     <Link className="back" to="/commissions"><ArrowLeft size={16} />{t('Commission notes')}</Link>
-    <Header title={note.noteNumber} subtitle={`${note.customerName} · ${day(note.paidDate)}`} action={<div className="header-actions">
+    <Header title={note.noteNumber} subtitle={`${note.customerName} · ${t('Customer paid on')} ${day(note.paidDate)}`} action={<div className="header-actions">
       <Link className="button" to={`/invoices/${note.invoiceId}`}>{note.invoiceNumber}</Link>
     </div>} />
     <ErrorBox message={actionError} />
@@ -149,7 +149,7 @@ export function CommissionPage() {
     <section className="panel commission-receive-panel">
       <div>
         <CommissionState note={note} />
-        <small>{t('Paid date')}: {day(note.paidDate)} · {t('Delivered')}: {note.deliveredDate ? day(note.deliveredDate) : t('not yet')}</small>
+        <small>{t('Customer paid on')}: {day(note.paidDate)} · {t('Delivered')}: {note.deliveredDate ? day(note.deliveredDate) : t('not yet')}</small>
       </div>
       {note.receivedDate ? (
         <button type="button" disabled={busy} onClick={() => setReceived(null)}>{t('Mark as not received')}</button>
