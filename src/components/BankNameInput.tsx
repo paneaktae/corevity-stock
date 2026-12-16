@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { thaiBanks } from '../../shared/thai-banks';
 import { getLanguage, t } from '../i18n';
@@ -13,6 +13,9 @@ export function BankNameInput({ value, onChange }: { value: string; onChange: (v
   const matches = thaiBanks.filter(
     (bank) => !needle || [bank.code, bank.nameTh, bank.nameEn, ...(bank.aliases ?? [])].some((name) => name.toLowerCase().includes(needle)),
   );
+  // Safari does not focus a button on click: without this the input loses focus
+  // first, the list closes, and the click never reaches the bank.
+  const keepFocus = (e: MouseEvent) => e.preventDefault();
   return (
     <div className="bank-name-input" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
       <BankIcon name={value} />
@@ -31,11 +34,11 @@ export function BankNameInput({ value, onChange }: { value: string; onChange: (v
           if (e.key === 'Enter') { e.preventDefault(); setOpen(false); }
         }}
       />
-      <button type="button" tabIndex={-1} aria-label={t('Show all banks')} onClick={() => { setQuery(''); setOpen((current) => !current); }}>
+      <button type="button" tabIndex={-1} aria-label={t('Show all banks')} onMouseDown={keepFocus} onClick={() => { setQuery(''); setOpen((current) => !current); }}>
         <ChevronDown size={16} />
       </button>
       {open && matches.length > 0 && (
-        <ul id="bank-name-options" role="listbox">
+        <ul id="bank-name-options" role="listbox" onMouseDown={keepFocus}>
           {matches.map((bank) => {
             const name = bank.nameTh;
             return (
