@@ -77,8 +77,8 @@ export function WarrantyInfo({ warranty, terms }: { warranty: DocumentWarranty |
   const hasTerms = !warranty && !!(terms.thai.trim() || terms.english.trim());
   if (!warranty && !hasTerms) return null;
   return (
-    <section className="payment-card warranty-card" aria-label={t('Warranty')}>
-      <h3>{t('Warranty')}{warranty?.name ? ` · ${warranty.name}` : ''}</h3>
+    <section className="payment-card warranty-card" aria-label={t('Warranty terms')}>
+      <h3>{t('Warranty terms')}</h3>
       {warranty && <WarrantyTable warranty={warranty} />}
       {hasTerms && (
         <div className="payment-card-terms">

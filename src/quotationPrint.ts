@@ -186,7 +186,7 @@ export function quotationPrintHtml(
     : '';
   const warranty =
     warrantyRows || warrantyNote.trim()
-      ? `<section class="payment-info warranty-info"><h3>${escape(t('Warranty'))}${quote.warranty?.name ? ` · ${escape(quote.warranty.name)}` : ''}</h3>${warrantyRows ? `<table class="warranty-list"><tbody>${warrantyRows}</tbody></table>` : ''}${exclusions}${warrantyNote.trim() ? `<div class="payment-terms"><p>${escape(warrantyNote)}</p></div>` : ''}</section>`
+      ? `<section class="payment-info warranty-info"><h3>${escape(t('Warranty terms'))}</h3>${warrantyRows ? `<table class="warranty-list"><tbody>${warrantyRows}</tbody></table>` : ''}${exclusions}${warrantyNote.trim() ? `<div class="payment-terms"><p>${escape(warrantyNote)}</p></div>` : ''}</section>`
       : '';
   const terms = [
     ['Delivery terms', termFor(quote.deliveryTerms, quote.deliveryTermsEn, language)],

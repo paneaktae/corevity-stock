@@ -159,6 +159,8 @@ describe('invoice print layout', () => {
     const english = quotationPrintHtml(covered, {}, fonts, 'en', (v) => v);
     expect(english).toContain('<tr><td>Main frame</td><td>1 year</td></tr>');
     expect(english).toContain('<li>Improper use</li>');
+    expect(english).toContain('<h3>Warranty terms</h3>');
+    expect(english).not.toContain('ลู่วิ่ง');
     expect(english).toContain('The company is not liable for damage caused by');
     expect(english).toContain('<tr><td>มอเตอร์</td><td>6 เดือน</td></tr>');
     expect(quotationPrintHtml(covered, {}, fonts, 'th', (v) => v)).toContain('<tr><td>โครงสร้างหลัก</td><td>1 ปี</td></tr>');
