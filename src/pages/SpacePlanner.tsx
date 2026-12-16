@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Box, Copy, Layers, Maximize2, Minimize2, Plus, RotateCw, Search, Trash2, UploadCloud } from 'lucide-react';
+import { ArrowLeft, Box, Copy, Layers, Maximize2, Minimize2, Plus, RotateCw, Search, Trash2, Undo2, UploadCloud, Wand2 } from 'lucide-react';
 import { ErrorBox, Header, Loading } from '../components/ui';
+import { AutoLayoutDialog } from '../components/AutoLayoutDialog';
 import { localized, useLanguage } from '../i18n';
 import { api, ApiError, useData } from '../lib';
 import type { Product } from '../../shared/schemas';
@@ -366,6 +367,8 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
   const [inventoryId, setInventoryId] = useState('');
   const [fullscreen, setFullscreen] = useState(false);
   const [view3d, setView3d] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(false);
+  const [beforeAuto, setBeforeAuto] = useState<{ floorId: string; items: Placed[] } | null>(null);
   const [group, setGroup] = useState<EquipmentGroup | ''>('cardio');
   const [search, setSearch] = useState('');
   const svgRef = useRef<SVGSVGElement>(null);
@@ -644,6 +647,12 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
               <div className={`space-density ${analysis.density.tone}`}>
                 {language === 'th' ? analysis.density.th : analysis.density.en} · {Math.round(analysis.usedPercent)}%
               </div>
+              <button type="button" onClick={() => setAutoOpen(true)}><Wand2 size={16} /><span>{localized('Auto plan', 'จัดอัตโนมัติ')}</span></button>
+              {beforeAuto?.floorId === floor.id && (
+                <button type="button" onClick={() => { update({ items: beforeAuto.items }); setBeforeAuto(null); setSelectedId(null); }}>
+                  <Undo2 size={16} /><span>{localized('Undo auto plan', 'ย้อนกลับ')}</span>
+                </button>
+              )}
               <button type="button" className={view3d ? 'primary' : ''} aria-pressed={view3d} onClick={() => setView3d((value) => !value)}>
                 <Box size={16} /><span>{view3d ? localized('2D plan', 'ผัง 2 มิติ') : localized('3D view', 'ดู 3 มิติ')}</span>
               </button>
@@ -656,6 +665,23 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
               <div className="space-meter-machines" style={{ width: `${Math.min(analysis.footprintPercent, 100)}%` }} />
               <div className="space-meter-walk" style={{ width: `${Math.min(analysis.usedPercent - analysis.footprintPercent, 100)}%` }} />
             </div>
+            {autoOpen && (
+              <AutoLayoutDialog
+                roomW={roomW}
+                roomD={roomD}
+                clearance={clearance}
+                clearanceOptions={clearanceOptions}
+                existing={floor.items.length}
+                onClose={() => setAutoOpen(false)}
+                onApply={(placed, gap) => {
+                  setBeforeAuto({ floorId: floor.id, items: floor.items });
+                  update({ items: placed.map((item) => ({ ...item, id: newId(), label: typeName(item.type) })) });
+                  patchDesign({ clearance: gap });
+                  setSelectedId(null);
+                  setAutoOpen(false);
+                }}
+              />
+            )}
             {view3d && (
               <Suspense fallback={<Loading />}>
                 <Space3D

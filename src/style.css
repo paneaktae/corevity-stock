@@ -4720,3 +4720,10 @@ html[data-theme='dark'] .warranty-picker .warranty-exclusions h4, html[data-them
 .warranty-table th { padding: 6px 14px; border-bottom: 1px solid var(--border); color: #8a4a10; font-size: 11.5px; font-weight: 700; text-align: left; }
 .warranty-table th:last-child { padding-left: 12px; text-align: right; }
 html[data-theme='dark'] .warranty-table th { color: #ffd8ae; }
+
+/* Automatic floor plan popup. */
+.auto-layout-dialog { width: min(460px, calc(100vw - 24px)); }
+.auto-layout-preview ul { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 16px; max-height: 170px; margin: 6px 0 0; padding: 0; overflow-y: auto; list-style: none; font-size: 12.5px; }
+.auto-layout-preview li { display: flex; justify-content: space-between; gap: 8px; }
+.auto-layout-preview em { font-style: normal; font-weight: 700; }
+.auto-layout-dialog footer button { display: inline-flex; align-items: center; gap: 6px; }
