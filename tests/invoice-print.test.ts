@@ -161,7 +161,7 @@ describe('invoice print layout', () => {
     expect(english).toContain('<tr><td>Main frame</td><td>1 year</td></tr>');
     expect(english).toContain('<li>Improper use</li>');
     expect(english).toContain('<h3>Warranty terms</h3>');
-    expect(english).toContain('<thead><tr><th>Details</th><th>Duration</th></tr></thead>');
+    expect(english).toContain('<thead><tr><th>Details</th><th>Period</th></tr></thead>');
     expect(english).not.toContain('ลู่วิ่ง');
     expect(english).toContain('The company is not liable for damage caused by');
     expect(english).toContain('<tr><td>มอเตอร์</td><td>6 เดือน</td></tr>');

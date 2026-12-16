@@ -10,7 +10,7 @@ function WarrantyTable({ warranty }: { warranty: DocumentWarranty }) {
     <>
       <table className="warranty-table">
         <thead>
-          <tr><th>{t('Details')}</th><th>{t('Duration')}</th></tr>
+          <tr><th>{t('Details')}</th><th>{getLanguage() === 'en' ? 'Period' : t('Duration')}</th></tr>
         </thead>
         <tbody>
           {warranty.items.map((item, index) => {
