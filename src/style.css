@@ -4509,7 +4509,6 @@ html[data-theme='dark'] .space-save.conflict, html[data-theme='dark'] .space-sav
 /* Bank accounts (Settings) */
 .bank-account-list { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.5rem; }
 .bank-account-list li { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: space-between; align-items: center; padding: 0.6rem 0.75rem; border: 1px solid var(--line, #d9d9d9); border-radius: 8px; }
-.bank-account-list li > div:first-child { display: grid; gap: 0.15rem; min-width: 0; }
 .bank-account-list small { color: var(--muted, #666); }
 .bank-account-off { opacity: 0.6; }
 .bank-account-list li.bank-account-default { border: 2px solid #1d8a4a; background: #eef8f1; }
@@ -4517,7 +4516,6 @@ html[data-theme='dark'] .space-save.conflict, html[data-theme='dark'] .space-sav
 html[data-theme='dark'] .bank-account-list li.bank-account-default { background: #13291d; }
 .bank-account-tag { display: inline-block; margin-right: 0.4rem; padding: 0 0.45rem; border-radius: 999px; background: var(--soft, #eee); font-size: 0.75rem; }
 .bank-account-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.bank-account-form { display: grid; gap: 0.75rem; margin-top: 0.5rem; }
 
 /* Commission note lines */
 .commission-lines { display: grid; gap: 0.75rem; margin-bottom: 0.75rem; }
@@ -4597,3 +4595,22 @@ html[data-theme='dark'] .bank-account-list li.bank-account-default { background:
   .topbar .topbar-actions { order: 1; margin-left: auto; }
   .topbar .world-clocks { order: 2; flex: 1 0 100%; justify-content: flex-start; margin: 0; }
 }
+
+/* Bank badges, the bank picker and the add/edit popup. */
+.bank-icon { display: inline-grid; flex: none; object-fit: cover; place-items: center; border-radius: 50%; color: #fff; font-weight: 700; letter-spacing: -.02em; line-height: 1; }
+.bank-account-list li { flex-wrap: wrap; }
+.bank-account-list li > .bank-account-info { display: grid; flex: 1 1 220px; gap: 0.15rem; min-width: 0; }
+.bank-account-list li > .bank-icon { align-self: center; }
+.bank-account-dialog { position: fixed; inset: 0; margin: auto; height: fit-content; width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; overflow: visible; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); box-shadow: 0 24px 70px rgb(10 25 48 / 30%); }
+.bank-account-dialog::backdrop { background: rgb(9 20 35 / 55%); }
+.bank-account-dialog form { display: grid; gap: 12px; max-height: calc(100dvh - 26px); padding: 20px; overflow-y: auto; }
+.bank-account-dialog header, .bank-account-dialog footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.bank-account-dialog h3 { margin: 0; }
+.bank-account-dialog footer { justify-content: flex-end; }
+.bank-account-field { display: grid; gap: 6px; font-size: 13px; }
+.bank-name-input { position: relative; display: flex; align-items: center; gap: 8px; }
+.bank-name-input input { flex: 1; min-width: 0; }
+.bank-name-input ul { position: absolute; top: calc(100% + 4px); right: 0; left: 0; z-index: 5; max-height: min(260px, 40dvh); margin: 0; padding: 5px; overflow-y: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: 0 14px 34px rgb(10 25 48 / 22%); list-style: none; }
+.bank-name-input li button { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; padding: 7px 8px; border: 0; background: transparent; color: var(--text); text-align: left; }
+.bank-name-input li button:hover, .bank-name-input li button:focus-visible, .bank-name-input li[aria-selected='true'] button { background: var(--brand-soft); }
+.bank-name-input li small { display: block; color: var(--muted-text); font-size: 11px; font-weight: 400; }

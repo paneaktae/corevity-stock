@@ -1483,5 +1483,8 @@
   "Try another status or month.": "ลองเลือกสถานะหรือเดือนอื่น",
   "All months": "ทุกเดือน",
   "Customer paid on": "ลูกค้าชำระครบเมื่อ",
-  "Default bank account": "บัญชีเริ่มต้น (ใช้อัตโนมัติ)"
+  "Default bank account": "บัญชีเริ่มต้น (ใช้อัตโนมัติ)",
+  "Choose or type a bank name": "เลือกหรือพิมพ์ชื่อธนาคาร",
+  "Show all banks": "แสดงธนาคารทั้งหมด",
+  "Edit bank account": "แก้ไขบัญชีธนาคาร"
 }

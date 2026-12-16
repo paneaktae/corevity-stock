@@ -1,5 +1,8 @@
-import { useState, type FormEvent } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { CheckCircle2, X } from 'lucide-react';
+import { BankIcon } from './BankIcon';
+import { BankNameInput } from './BankNameInput';
+import { findThaiBank } from '../../shared/thai-banks';
 import { api, useData } from '../lib';
 import { t } from '../i18n';
 import { ErrorBox, Field, Loading } from './ui';
@@ -29,6 +32,11 @@ export function BankAccountsManager() {
   const [editing, setEditing] = useState<{ id: string | null; form: BankAccountInput } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const open = editing !== null;
+  useEffect(() => {
+    if (open && dialog.current && !dialog.current.open) dialog.current.showModal();
+  }, [open]);
   if (loadError) return <ErrorBox message={loadError} />;
   if (!data) return <Loading />;
   async function run(action: () => Promise<unknown>) {
@@ -71,12 +79,13 @@ export function BankAccountsManager() {
       <p className="muted">
         {t('Choose one account on each invoice. A quotation shows an account only when "Show bank account" is on.')}
       </p>
-      {error && <ErrorBox message={error} />}
+      {error && !editing && <ErrorBox message={error} />}
       {data.length === 0 && <p className="muted">{t('No bank accounts yet.')}</p>}
       <ul className="bank-account-list">
         {data.map((account) => (
           <li key={account.id} className={account.isDefault ? 'bank-account-default' : account.active ? '' : 'bank-account-off'}>
-            <div>
+            <BankIcon name={account.bankName || account.accountName} size={44} />
+            <div className="bank-account-info">
               {account.isDefault && (
                 <span className="bank-account-badge">
                   <CheckCircle2 size={15} aria-hidden="true" />
@@ -91,7 +100,7 @@ export function BankAccountsManager() {
               </small>
             </div>
             <div className="bank-account-actions">
-              <button type="button" disabled={busy} onClick={() => setEditing({ id: account.id, form: toInput(account) })}>
+              <button type="button" disabled={busy} onClick={() => { setError(''); const bank = findThaiBank(account.bankName); setEditing({ id: account.id, form: { ...toInput(account), bankName: bank && account.bankName.toUpperCase() === bank.code ? bank.nameTh : account.bankName } }); }}>
                 {t('Edit')}
               </button>
               {!account.isDefault && account.active && (
@@ -120,43 +129,44 @@ export function BankAccountsManager() {
           </li>
         ))}
       </ul>
-      {editing ? (
-        <div className="bank-account-form">
-          <div className="form-grid">
-            <Field label={t('Bank name')}>
-              <input value={editing.form.bankName} placeholder="Kasikornbank" onChange={(e) => update('bankName', e.target.value)} />
-            </Field>
+      <button type="button" disabled={busy} onClick={() => { setError(''); setEditing({ id: null, form: blank }); }}>
+        {t('Add bank account')}
+      </button>
+      {editing && (
+        <dialog ref={dialog} className="bank-account-dialog" aria-labelledby="bank-account-dialog-title" onCancel={(e) => { e.preventDefault(); if (!busy) setEditing(null); }}>
+          <form onSubmit={(e) => void save(e)}>
+            <header>
+              <h3 id="bank-account-dialog-title">{t(editing.id ? 'Edit bank account' : 'Add bank account')}</h3>
+              <button type="button" aria-label={t('Close')} disabled={busy} onClick={() => setEditing(null)}><X size={18} /></button>
+            </header>
+            {error && <ErrorBox message={error} />}
+            <div className="bank-account-field">
+              <span>{t('Bank name')}</span>
+              <BankNameInput value={editing.form.bankName} onChange={(value) => update('bankName', value)} />
+            </div>
             <Field label={t('Bank account number')}>
-              <input inputMode="numeric" placeholder="123-4-56789-0" value={editing.form.accountNumber} onChange={(e) => update('accountNumber', e.target.value)} />
+              <input inputMode="numeric" required placeholder="123-4-56789-0" value={editing.form.accountNumber} onChange={(e) => update('accountNumber', e.target.value)} />
             </Field>
             <Field label={`${t('Bank account name')} (ไทย)`}>
-              <input value={editing.form.accountName} onChange={(e) => update('accountName', e.target.value)} />
+              <input required value={editing.form.accountName} onChange={(e) => update('accountName', e.target.value)} />
             </Field>
             <Field label={`${t('Bank account name')} (English)`}>
               <input value={editing.form.accountNameEn} onChange={(e) => update('accountNameEn', e.target.value)} />
             </Field>
-          </div>
-          <label className="quotation-check">
-            <input
-              type="checkbox"
-              checked={editing.form.isDefault}
-              onChange={(e) => setEditing({ ...editing, form: { ...editing.form, isDefault: e.target.checked, active: e.target.checked ? true : editing.form.active } })}
-            />
-            {t('Default account')}
-          </label>
-          <div className="bank-account-actions">
-            <button type="button" className="primary" disabled={busy} onClick={(e) => void save(e as unknown as FormEvent)}>
-              {busy ? t('Saving…') : t('Save bank account')}
-            </button>
-            <button type="button" disabled={busy} onClick={() => setEditing(null)}>
-              {t('Cancel')}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <button type="button" disabled={busy} onClick={() => setEditing({ id: null, form: blank })}>
-          {t('Add bank account')}
-        </button>
+            <label className="quotation-check">
+              <input
+                type="checkbox"
+                checked={editing.form.isDefault}
+                onChange={(e) => setEditing({ ...editing, form: { ...editing.form, isDefault: e.target.checked, active: e.target.checked ? true : editing.form.active } })}
+              />
+              {t('Default account')}
+            </label>
+            <footer>
+              <button type="button" disabled={busy} onClick={() => setEditing(null)}>{t('Cancel')}</button>
+              <button type="submit" className="primary" disabled={busy}>{busy ? t('Saving…') : t('Save bank account')}</button>
+            </footer>
+          </form>
+        </dialog>
       )}
     </section>
   );
