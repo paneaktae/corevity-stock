@@ -79,7 +79,7 @@ reportRoutes.get('/sales', async (c) => {
       }>(),
     database
       .prepare(
-        "SELECT status, currency, grand_total_minor AS grandTotalMinor, deposit_minor AS depositMinor FROM invoices WHERE status IN ('ISSUED','DEPOSIT_COMPLETE')",
+        "SELECT status, currency, grand_total_minor AS grandTotalMinor, deposit_minor AS depositMinor, wht_minor AS whtMinor FROM invoices WHERE status IN ('ISSUED','DEPOSIT_COMPLETE')",
       )
       .all<OpenInvoiceRow>(),
   ]);

@@ -90,6 +90,9 @@ type InvoiceRow = {
   payment_terms_en: string;
   warranty_terms_en: string;
   bank_account_id?: string | null;
+  wht_enabled?: number;
+  wht_rate_bps?: number;
+  wht_minor?: number;
   notes: string;
   created_by: string;
   created_at: string;
@@ -140,6 +143,9 @@ type QuoteSourceRow = {
   warranty_terms_en: string;
   show_bank_account?: number;
   bank_account_id?: string | null;
+  wht_enabled?: number;
+  wht_rate_bps?: number;
+  wht_minor?: number;
   notes: string;
 };
 type QuoteItemSourceRow = {
@@ -242,6 +248,10 @@ function toInvoice(
     ),
     depositAmount: fromMinor(row.deposit_minor),
     bankAccountId: row.bank_account_id ?? null,
+    whtEnabled: !!row.wht_enabled,
+    whtRate: (row.wht_rate_bps ?? 300) / 100,
+    whtAmount: fromMinor(row.wht_minor ?? 0),
+    netPayable: fromMinor(row.grand_total_minor - (row.wht_minor ?? 0)),
     paymentTerms: row.payment_terms,
     paymentTermsEn: row.payment_terms_en ?? '',
     warrantyTerms: row.warranty_terms,
@@ -334,7 +344,7 @@ export async function invoiceReminders(
   }
   const rows = await database
     .prepare(
-      `SELECT id,invoice_number,customer_snapshot,due_date,currency,status,grand_total_minor,deposit_minor,sales_contact_email,sales_contact_name
+      `SELECT id,invoice_number,customer_snapshot,due_date,currency,status,grand_total_minor,deposit_minor,wht_minor,sales_contact_email,sales_contact_name
        FROM invoices WHERE status IN ('ISSUED','DEPOSIT_COMPLETE') AND due_date<=?${mine} ORDER BY due_date,invoice_number`,
     )
     .bind(...params)
@@ -349,6 +359,7 @@ export async function invoiceReminders(
         | 'status'
         | 'grand_total_minor'
         | 'deposit_minor'
+        | 'wht_minor'
         | 'sales_contact_email'
         | 'sales_contact_name'
       >
@@ -358,7 +369,7 @@ export async function invoiceReminders(
   for (const row of rows.results) {
     const dueState = invoiceDueState(row.status, row.due_date, today);
     if (!dueState) continue;
-    const balance = invoiceBalanceMinor(row.status, row.grand_total_minor, row.deposit_minor);
+    const balance = invoiceBalanceMinor(row.status, row.grand_total_minor, row.deposit_minor, row.wht_minor ?? 0);
     if (dueState === 'OVERDUE') totals.set(row.currency, (totals.get(row.currency) ?? 0) + balance);
     const customer = parse(row.customer_snapshot, emptyCustomer);
     items.push({
@@ -434,7 +445,7 @@ invoiceRoutes.get('/', async (c) => {
         status: row.status,
         createdAt: row.created_at,
         total: fromMinor(row.grand_total_minor),
-        balanceDue: fromMinor(invoiceBalanceMinor(row.status, row.grand_total_minor, row.deposit_minor)),
+        balanceDue: fromMinor(invoiceBalanceMinor(row.status, row.grand_total_minor, row.deposit_minor, row.wht_minor ?? 0)),
         dueState: invoiceDueState(row.status, row.due_date, today),
       }),
     ),
@@ -565,11 +576,14 @@ invoiceRoutes.post('/', async (c) => {
           createdAt,
         ),
       database
-        .prepare('UPDATE invoices SET payment_terms_en=?,warranty_terms_en=?,bank_account_id=? WHERE id=?')
+        .prepare('UPDATE invoices SET payment_terms_en=?,warranty_terms_en=?,bank_account_id=?,wht_enabled=?,wht_rate_bps=?,wht_minor=? WHERE id=?')
         .bind(
           quote.payment_terms_en ?? '',
           quote.warranty_terms_en ?? '',
           invoiceBankId,
+          quote.wht_enabled ? 1 : 0,
+          quote.wht_rate_bps ?? 300,
+          quote.wht_minor ?? 0,
           invoiceId,
         ),
       ...itemStatements,
@@ -652,6 +666,7 @@ invoiceRoutes.patch('/:id', async (c) => {
       vatEnabled: input.vatEnabled,
       vatRateBps: Math.round(input.vatRate * 100),
       taxMode: input.taxMode,
+      whtEnabled: input.whtEnabled,
     });
   } catch (error) {
     fail(422, error instanceof Error ? error.message : 'Invalid invoice totals.');
@@ -665,7 +680,7 @@ invoiceRoutes.patch('/:id', async (c) => {
   const result = await database.batch([
     database
       .prepare(
-        "UPDATE invoices SET issue_date=?,due_date=?,subtotal_minor=?,discount_minor=?,delivery_fee_minor=?,installation_fee_minor=?,other_charges_minor=?,vat_enabled=?,vat_rate_bps=?,tax_mode=?,vat_minor=?,grand_total_minor=?,deposit_minor=?,payment_terms=?,payment_terms_en=?,warranty_terms=?,warranty_terms_en=?,bank_account_id=?,notes=?,updated_at=? WHERE id=? AND status='DRAFT'",
+        "UPDATE invoices SET issue_date=?,due_date=?,subtotal_minor=?,discount_minor=?,delivery_fee_minor=?,installation_fee_minor=?,other_charges_minor=?,vat_enabled=?,vat_rate_bps=?,tax_mode=?,vat_minor=?,grand_total_minor=?,deposit_minor=?,payment_terms=?,payment_terms_en=?,warranty_terms=?,warranty_terms_en=?,bank_account_id=?,wht_enabled=?,wht_rate_bps=300,wht_minor=?,notes=?,updated_at=? WHERE id=? AND status='DRAFT'",
       )
       .bind(
         input.issueDate,
@@ -686,6 +701,8 @@ invoiceRoutes.patch('/:id', async (c) => {
         input.warrantyTerms,
         input.warrantyTermsEn,
         input.bankAccountId,
+        input.whtEnabled ? 1 : 0,
+        totals.whtMinor,
         input.notes,
         now,
         invoiceId,

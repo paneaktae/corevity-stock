@@ -43,6 +43,8 @@ export type OpenInvoiceRow = {
   currency: string;
   grandTotalMinor: number;
   depositMinor: number;
+  /** Withholding tax the customer will not pay. */
+  whtMinor?: number;
 };
 
 const toMinor = (value: number) => Math.round(value * 100);
@@ -189,8 +191,8 @@ export function buildSalesReport(
       depositTotal: money(total(deposit, (row) => row.grandTotalMinor)),
       depositReceived: money(total(deposit, (row) => row.depositMinor)),
       balanceDue: money(
-        total(issued, (row) => row.grandTotalMinor) +
-          total(deposit, (row) => row.grandTotalMinor - row.depositMinor),
+        total(issued, (row) => row.grandTotalMinor - (row.whtMinor ?? 0)) +
+          total(deposit, (row) => Math.max(0, row.grandTotalMinor - (row.whtMinor ?? 0) - row.depositMinor)),
       ),
     },
     excluded: excluded.map((invoice) => ({

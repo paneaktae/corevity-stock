@@ -3717,6 +3717,53 @@ describe('bank accounts', () => {
     expect(old.company.bankDetails).toBe('Main');
   });
 
+  it('carries withholding tax from a quotation to its invoice and reduces the balance due', async () => {
+    const buyer = await customer();
+    const item = await product('Wht Quote');
+    const withTax = await quote(buyer.id, item.id, { vatEnabled: true, vatRate: 7, whtEnabled: true });
+    expect(withTax.grandTotal).toBe(1070);
+    expect(withTax.whtEnabled).toBe(true);
+    expect(withTax.whtRate).toBe(3);
+    expect(withTax.whtAmount).toBe(30);
+    expect(withTax.netPayable).toBe(1040);
+    const plain = await quote(buyer.id, item.id, { vatEnabled: true, vatRate: 7 });
+    expect(plain.whtEnabled).toBe(false);
+    expect(plain.whtAmount).toBe(0);
+    expect(plain.netPayable).toBe(1070);
+    const invoice = await json<Invoice>(await request('/invoices', 'POST', { quotationId: withTax.id }));
+    expect(invoice.whtAmount).toBe(30);
+    expect(invoice.netPayable).toBe(1040);
+    expect((await request(`/invoices/${invoice.id}/status`, 'POST', { status: 'ISSUED' })).status).toBe(200);
+    const listed = await json<{ id: string; total: number; balanceDue: number }[]>(await request('/invoices'));
+    const row = listed.find((entry) => entry.id === invoice.id);
+    expect(row?.total).toBe(1070);
+    expect(row?.balanceDue).toBe(1040);
+  });
+
+  it('lets a draft invoice turn withholding tax on and off', async () => {
+    const buyer = await customer();
+    const item = await product('Wht Invoice');
+    const created = await quote(buyer.id, item.id);
+    const invoice = await json<Invoice>(await request('/invoices', 'POST', { quotationId: created.id }));
+    expect(invoice.whtEnabled).toBe(false);
+    const payload = (whtEnabled: boolean) => ({
+      issueDate: invoice.issueDate,
+      dueDate: invoice.dueDate,
+      items: invoice.items.map((line) => ({ id: line.id, displayName: line.productName, description: line.description, quantity: line.quantity, unitPrice: line.unitPrice, discount: line.discount })),
+      discount: 0, deliveryFee: 0, installationFee: 0, otherCharges: 0,
+      vatEnabled: false, vatRate: 7, taxMode: 'EXCLUSIVE', depositAmount: 0,
+      paymentTerms: '', paymentTermsEn: '', warrantyTerms: '', warrantyTermsEn: '', notes: '',
+      whtEnabled,
+    });
+    const on = await json<Invoice>(await request(`/invoices/${invoice.id}`, 'PATCH', payload(true)));
+    expect(on.whtAmount).toBe(30);
+    expect(on.netPayable).toBe(970);
+    const off = await json<Invoice>(await request(`/invoices/${invoice.id}`, 'PATCH', payload(false)));
+    expect(off.whtEnabled).toBe(false);
+    expect(off.whtAmount).toBe(0);
+    expect(off.netPayable).toBe(1000);
+  });
+
   it('gives invoices the quotation account and lets a draft change it', async () => {
     const db = await mf.getD1Database('DB');
     await db.prepare('UPDATE invoices SET bank_account_id=NULL').run();

@@ -50,6 +50,7 @@ export const invoiceUpdateInput = z
     vatRate: z.number().finite().min(0).max(100),
     taxMode: z.enum(['EXCLUSIVE', 'INCLUSIVE']),
     depositAmount: money,
+    whtEnabled: z.boolean().default(false),
     /** Account to print; null = the default account. */
     bankAccountId: z.string().min(1).nullable().default(null),
     paymentTerms: z.string().trim().max(2000).default(''),
@@ -122,6 +123,11 @@ export type Invoice = {
   grandTotal: number;
   beforeTax: number;
   depositAmount: number;
+  whtEnabled: boolean;
+  /** Percent (3). */
+  whtRate: number;
+  whtAmount: number;
+  netPayable: number;
   bankAccountId: string | null;
   /** Invoices carry payment and warranty terms only (no delivery terms). */
   paymentTerms: string;
@@ -166,9 +172,15 @@ export function invoiceDueState(status: InvoiceStatus, dueDate: string, today: s
 }
 
 /** Money still to collect: the full total, or the balance after a received deposit. */
-export function invoiceBalanceMinor(status: InvoiceStatus, grandTotalMinor: number, depositMinor: number) {
-  if (status === 'ISSUED') return grandTotalMinor;
-  if (status === 'DEPOSIT_COMPLETE') return Math.max(0, grandTotalMinor - depositMinor);
+export function invoiceBalanceMinor(
+  status: InvoiceStatus,
+  grandTotalMinor: number,
+  depositMinor: number,
+  whtMinor = 0,
+) {
+  // The customer pays the grand total less any withholding tax.
+  if (status === 'ISSUED') return Math.max(0, grandTotalMinor - whtMinor);
+  if (status === 'DEPOSIT_COMPLETE') return Math.max(0, grandTotalMinor - whtMinor - depositMinor);
   return 0;
 }
 

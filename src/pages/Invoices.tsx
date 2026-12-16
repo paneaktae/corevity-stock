@@ -84,7 +84,7 @@ export function invoicePrintOptions(invoice: Invoice): PrintOptions {
       invoice.depositAmount > 0
         ? [
             ['Deposit', invoice.depositAmount],
-            ['Balance due', fromMinor(toMinor(invoice.grandTotal) - toMinor(invoice.depositAmount))],
+            ['Balance due', fromMinor(Math.max(0, toMinor(invoice.netPayable) - toMinor(invoice.depositAmount)))],
           ]
         : [],
     hideStockNotes: true,
@@ -351,7 +351,7 @@ export function InvoicePage() {
     try { await api(`/invoices/${current.id}`, { method: 'DELETE' }); navigate('/invoices'); }
     catch (e) { setActionError((e as Error).message); setBusy(false); }
   }
-  const balance = fromMinor(toMinor(invoice.grandTotal) - toMinor(invoice.depositAmount));
+  const balance = fromMinor(Math.max(0, toMinor(invoice.netPayable) - toMinor(invoice.depositAmount)));
   const nextStatuses = invoiceTransitions[invoice.status];
   const Pdf = PdfPreview;
   return <>
@@ -377,6 +377,7 @@ export function InvoicePage() {
       <div className="quotation-detail-totals">
         {[[t('Subtotal'), invoice.subtotal], [t('Special discount'), -invoice.discount], [t('Delivery fee'), invoice.deliveryFee], [t('Installation fee'), invoice.installationFee], [t('Other charges'), invoice.otherCharges], ...(invoice.vatEnabled ? [[t('Before tax'), invoice.beforeTax] as [string, number], [`${t('VAT')} (${invoice.vatRate}%)`, invoice.vatAmount] as [string, number]] : [])].map(([label, value]) => <div key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value), invoice.currency)}</strong></div>)}
         <div className="quotation-grand-total"><span>{t('Grand total')}</span><strong>{formatCurrency(invoice.grandTotal, invoice.currency)}</strong></div>
+        {invoice.whtEnabled && <><div><span>{t('Withholding tax')} ({invoice.whtRate}%)</span><strong>-{formatCurrency(invoice.whtAmount, invoice.currency)}</strong></div><div className="quotation-grand-total"><span>{t('Net payable')}</span><strong>{formatCurrency(invoice.netPayable, invoice.currency)}</strong></div></>}
         {invoice.depositAmount > 0 && <><div><span>{t('Deposit')}</span><strong>{formatCurrency(invoice.depositAmount, invoice.currency)}</strong></div><div><span>{t('Balance due')}</span><strong>{formatCurrency(balance, invoice.currency)}</strong></div></>}
       </div>
       {([['Payment terms', invoice.paymentTerms, invoice.paymentTermsEn], ['Warranty terms', invoice.warrantyTerms, invoice.warrantyTermsEn]] as const).map(([label, thai, english]) => <BilingualTermText key={label} label={label} thai={thai} english={english} />)}
@@ -417,6 +418,7 @@ function draftFromInvoice(invoice: Invoice): DraftForm {
     vatRate: invoice.vatRate,
     taxMode: invoice.taxMode,
     depositAmount: invoice.depositAmount,
+    whtEnabled: invoice.whtEnabled,
     bankAccountId: invoice.bankAccountId,
     paymentTerms: invoice.paymentTerms,
     paymentTermsEn: invoice.paymentTermsEn,
@@ -437,7 +439,7 @@ export function InvoiceForm() {
   if (!invoice || !form) return <><ErrorBox message={loadError} />{!loadError && <Loading />}</>;
   if (invoice.status !== 'DRAFT') return <><ErrorBox message={t('Only draft invoices can be edited.')} /><Link className="button" to={`/invoices/${invoice.id}`}>{t('Back to invoice')}</Link></>;
   const draft = form;
-  let summary = { subtotal: 0, beforeTax: 0, vat: 0, total: 0 };
+  let summary = { subtotal: 0, beforeTax: 0, vat: 0, total: 0, wht: 0, net: 0 };
   try {
     const totals = calculateQuotationTotals({
       lines: draft.items.map((item) => ({ quantity: item.quantity, unitPriceMinor: toMinor(Number(item.unitPrice || 0)), discountMinor: toMinor(Number(item.discount || 0)) })),
@@ -448,8 +450,9 @@ export function InvoiceForm() {
       vatEnabled: draft.vatEnabled,
       vatRateBps: Math.round(Number(draft.vatRate || 0) * 100),
       taxMode: draft.taxMode,
+      whtEnabled: draft.whtEnabled,
     });
-    summary = { subtotal: fromMinor(totals.subtotalMinor), beforeTax: fromMinor(totals.beforeTaxMinor), vat: fromMinor(totals.vatMinor), total: fromMinor(totals.grandTotalMinor) };
+    summary = { subtotal: fromMinor(totals.subtotalMinor), beforeTax: fromMinor(totals.beforeTaxMinor), vat: fromMinor(totals.vatMinor), total: fromMinor(totals.grandTotalMinor), wht: fromMinor(totals.whtMinor), net: fromMinor(totals.netPayableMinor) };
   } catch { /* Invalid numbers show zero until corrected. */ }
   const updateItem = (index: number, next: DraftItem) => setForm({ ...draft, items: draft.items.map((item, i) => (i === index ? next : item)) });
   async function submit(e: FormEvent) {
@@ -506,7 +509,7 @@ export function InvoiceForm() {
           {([['discount', 'Special discount'], ['deliveryFee', 'Delivery fee'], ['installationFee', 'Installation fee'], ['otherCharges', 'Other charges']] as const).map(([key, label]) => <Field key={key} label={`${t(label)} (${invoice.currency})`}><input type="number" min="0" step="0.01" inputMode="decimal" value={draft[key] || ''} onChange={(e) => setForm({ ...draft, [key]: Number(e.target.value || 0) })} /></Field>)}
           <Field label={t('VAT rate (%)')}><input type="number" min="0" max="100" step="0.01" inputMode="decimal" value={draft.vatRate} onChange={(e) => setForm({ ...draft, vatRate: Number(e.target.value || 0) })} /></Field>
           <Field label={t('Tax calculation')}><select value={draft.taxMode} onChange={(e) => setForm({ ...draft, taxMode: e.target.value as 'EXCLUSIVE' | 'INCLUSIVE' })}><option value="EXCLUSIVE">{t('Tax exclusive')}</option><option value="INCLUSIVE">{t('Tax inclusive')}</option></select></Field>
-        </div><label className="quotation-check"><input type="checkbox" checked={draft.vatEnabled} onChange={(e) => setForm({ ...draft, vatEnabled: e.target.checked })} />{t('Apply VAT')}</label></section>
+        </div><label className="quotation-check"><input type="checkbox" checked={draft.vatEnabled} onChange={(e) => setForm({ ...draft, vatEnabled: e.target.checked })} />{t('Apply VAT')}</label><label className="quotation-check"><input type="checkbox" checked={draft.whtEnabled} onChange={(e) => setForm({ ...draft, whtEnabled: e.target.checked })} />{t('Withholding tax 3%')}</label></section>
         <section className="panel quotation-section"><h2>{t('Terms and notes')}</h2><p className="muted">{t('Write each term in Thai and English. Thai documents print the Thai text, English documents the English text.')}</p>
           {([['paymentTerms', 'paymentTermsEn', 'Payment terms'], ['warrantyTerms', 'warrantyTermsEn', 'Warranty terms']] as const).map(([thKey, enKey, label]) => <BilingualTermField key={thKey} label={label} thai={draft[thKey]} english={draft[enKey]} onThai={(value) => setForm({ ...draft, [thKey]: value })} onEnglish={(value) => setForm({ ...draft, [enKey]: value })} />)}
         <BankAccountSelect value={draft.bankAccountId} onChange={(accountId) => setForm({ ...draft, bankAccountId: accountId })} />
@@ -515,6 +518,7 @@ export function InvoiceForm() {
       <aside className="panel quotation-summary"><h2>{t('Summary')}</h2>
         {[[t('Subtotal'), summary.subtotal], [t('Special discount'), -Number(draft.discount || 0)], [t('Delivery fee'), Number(draft.deliveryFee || 0)], [t('Installation fee'), Number(draft.installationFee || 0)], [t('Other charges'), Number(draft.otherCharges || 0)], ...(draft.vatEnabled ? [[t('Before tax'), summary.beforeTax], [t('VAT'), summary.vat]] as [string, number][] : [])].map(([label, value]) => <div className="quotation-summary-line" key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value), invoice.currency)}</strong></div>)}
         <div className="quotation-grand-total"><span>{t('Grand total')}</span><strong>{formatCurrency(summary.total, invoice.currency)}</strong></div>
+        {draft.whtEnabled && <><div className="quotation-summary-line"><span>{t('Withholding tax')} (3%)</span><strong>-{formatCurrency(summary.wht, invoice.currency)}</strong></div><div className="quotation-grand-total"><span>{t('Net payable')}</span><strong>{formatCurrency(summary.net, invoice.currency)}</strong></div></>}
         {Number(draft.depositAmount || 0) > 0 && <><div className="quotation-summary-line"><span>{t('Deposit')}</span><strong>{formatCurrency(Number(draft.depositAmount), invoice.currency)}</strong></div><div className="quotation-summary-line"><span>{t('Balance due')}</span><strong>{formatCurrency(Math.max(0, summary.total - Number(draft.depositAmount)), invoice.currency)}</strong></div></>}
         <div className="quotation-summary-actions"><button className="primary" disabled={busy}>{busy ? t('Saving…') : t('Save draft')}</button><Link className="button" to={`/invoices/${invoice.id}`}>{t('Cancel')}</Link></div>
       </aside>

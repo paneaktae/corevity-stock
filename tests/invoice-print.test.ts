@@ -17,7 +17,7 @@ const doc = {
   salesContactName: 'Sales',
   items: [{ id: 'i1', productName: 'Hammer Strength Plate Loaded', specification: 'DY Row', sku: 'SKU-1', description: '', productStatus: 'RESERVED', quantity: 1, unitPrice: 1000, discount: 0, lineTotal: 1000 }],
   subtotal: 1000, discount: 0, deliveryFee: 0, installationFee: 0, otherCharges: 0,
-  vatEnabled: false, vatRate: 7, vatAmount: 0, grandTotal: 1000, beforeTax: 1000,
+  vatEnabled: false, vatRate: 7, vatAmount: 0, grandTotal: 1000, beforeTax: 1000, whtEnabled: false, whtRate: 3, whtAmount: 0, netPayable: 1000,
   paymentTerms: '', deliveryTerms: '', warrantyTerms: '', notes: '',
   paymentTermsEn: '', deliveryTermsEn: '', warrantyTermsEn: '',
 } satisfies PrintableDocument;
@@ -47,6 +47,18 @@ describe('invoice print layout', () => {
     expect(html).toContain('<h2>Quotation</h2><p>QUOTATION</p>');
     expect(html).toContain('<dt>Valid until</dt>');
     expect(html).not.toContain('Balance due');
+  });
+
+  it('prints withholding tax and the net payable only when enabled', () => {
+    const fonts = { latinRegular: '', latinBold: '', thaiRegular: '', thaiBold: '' };
+    const plain = quotationPrintHtml(doc, {}, fonts, 'en', (v) => translate(v, 'en'));
+    expect(plain).not.toContain('Withholding tax');
+    const withWht = { ...doc, whtEnabled: true, whtRate: 3, whtAmount: 30, netPayable: 970 };
+    const html = quotationPrintHtml(withWht, {}, fonts, 'en', (v) => translate(v, 'en'));
+    expect(html).toContain('Withholding tax (3%)');
+    expect(html).toMatch(/-THB\s30\.00/);
+    expect(html).toContain('Net payable');
+    expect(quotationPrintHtml(withWht, {}, fonts, 'th', (v) => translate(v, 'th'))).toContain('หัก ณ ที่จ่าย (3%)');
   });
 
   it('prints the bank account on a quotation only when asked, and labels the discount Special discount', () => {

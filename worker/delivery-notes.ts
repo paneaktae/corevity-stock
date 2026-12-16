@@ -87,6 +87,7 @@ type InvoiceSourceRow = {
   customer_snapshot: string;
   grand_total_minor: number;
   deposit_minor: number;
+  wht_minor?: number;
   installation_fee_minor: number;
 };
 type LineRow = {
@@ -206,7 +207,7 @@ async function invoiceSource(
 ): Promise<DeliveryInvoiceSource> {
   const invoice = await database
     .prepare(
-      'SELECT id,invoice_number,customer_id,status,currency,customer_snapshot,grand_total_minor,deposit_minor,installation_fee_minor FROM invoices WHERE id=?',
+      'SELECT id,invoice_number,customer_id,status,currency,customer_snapshot,grand_total_minor,deposit_minor,wht_minor,installation_fee_minor FROM invoices WHERE id=?',
     )
     .bind(invoiceId)
     .first<InvoiceSourceRow>();
@@ -237,6 +238,7 @@ async function invoiceSource(
               invoice.status,
               invoice.grand_total_minor,
               invoice.deposit_minor,
+              invoice.wht_minor ?? 0,
             ),
           )
         : 0,

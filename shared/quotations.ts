@@ -49,6 +49,8 @@ export const quotationInput = z
     showBankAccount: z.boolean().default(false),
     /** Account to print when showBankAccount is on; null = the default account. */
     bankAccountId: z.string().min(1).nullable().default(null),
+    /** Withholding tax (3% of the amount before VAT) deducted from what the customer pays. */
+    whtEnabled: z.boolean().default(false),
     notes: z.string().trim().max(5000).default(''),
   })
   .strict()
@@ -163,6 +165,11 @@ export type Quotation = {
   warrantyTermsEn: string;
   showBankAccount: boolean;
   bankAccountId: string | null;
+  whtEnabled: boolean;
+  /** Percent (3). */
+  whtRate: number;
+  whtAmount: number;
+  netPayable: number;
   notes: string;
   createdBy: string;
   createdAt: string;

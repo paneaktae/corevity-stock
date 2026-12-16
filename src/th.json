@@ -1438,5 +1438,8 @@
   "That bank account is turned off.": "บัญชีธนาคารนี้ถูกปิดใช้งานอยู่",
   "Enter the account name.": "กรอกชื่อบัญชี",
   "Enter the account number.": "กรอกเลขที่บัญชี",
-  "The default account must be active.": "บัญชีเริ่มต้นต้องเปิดใช้งานอยู่"
+  "The default account must be active.": "บัญชีเริ่มต้นต้องเปิดใช้งานอยู่",
+  "Withholding tax 3%": "หัก ณ ที่จ่าย 3%",
+  "Withholding tax": "หัก ณ ที่จ่าย",
+  "Net payable": "ยอดชำระสุทธิ"
 }

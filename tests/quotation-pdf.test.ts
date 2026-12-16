@@ -17,7 +17,7 @@ const quote: Quotation = {
     description: 'รายละเอียดภาษาไทยและ English product details '.repeat(3), condition: 'Good', specification: 'Leg Press', imageAvailable: false, imageId: '', quantity: 1, unitPrice: 1000, discount: 0, lineTotal: 1000, sortOrder: index, productStatus: null,
   })),
   subtotal: 60000, discount: 0, deliveryFee: 0, installationFee: 0, otherCharges: 0,
-  vatEnabled: true, vatRate: 7, taxMode: 'EXCLUSIVE', vatAmount: 4200, grandTotal: 64200, beforeTax: 60000,
+  vatEnabled: true, vatRate: 7, taxMode: 'EXCLUSIVE', vatAmount: 4200, grandTotal: 64200, beforeTax: 60000, whtEnabled: false, whtRate: 3, whtAmount: 0, netPayable: 64200,
   paymentTerms: '50% deposit', deliveryTerms: '', warrantyTerms: '', paymentTermsEn: '', deliveryTermsEn: '', warrantyTermsEn: '', showBankAccount: false, notes: '', createdBy: 'tester', createdAt: '', updatedAt: '',
   history: [],
 };

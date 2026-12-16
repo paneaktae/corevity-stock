@@ -14,6 +14,9 @@ export type LineInput = {
   unitPriceMinor: number;
   discountMinor: number;
 };
+/** Withholding tax rate taken from the amount before VAT (3%). */
+export const WHT_RATE_BPS = 300;
+
 export type TotalsInput = {
   lines: LineInput[];
   discountMinor: number;
@@ -23,6 +26,8 @@ export type TotalsInput = {
   vatEnabled: boolean;
   vatRateBps: number;
   taxMode: 'EXCLUSIVE' | 'INCLUSIVE';
+  whtEnabled?: boolean;
+  whtRateBps?: number;
 };
 export type Totals = {
   lineTotalsMinor: number[];
@@ -30,6 +35,10 @@ export type Totals = {
   beforeTaxMinor: number;
   vatMinor: number;
   grandTotalMinor: number;
+  /** Withholding tax; 0 unless enabled. */
+  whtMinor: number;
+  /** Grand total less withholding tax: what the customer pays. */
+  netPayableMinor: number;
 };
 
 function safe(value: number) {
@@ -65,14 +74,23 @@ export function calculateQuotationTotals(input: TotalsInput): Totals {
       : Math.round((beforeTaxMinor * input.vatRateBps) / 10000)
     : 0;
   safe(vatMinor);
+  const grandTotalMinor =
+    input.vatEnabled && input.taxMode === 'INCLUSIVE'
+      ? beforeTaxMinor
+      : safe(beforeTaxMinor + vatMinor);
+  // Withholding tax is taken from the amount excluding VAT.
+  const whtBaseMinor =
+    input.vatEnabled && input.taxMode === 'INCLUSIVE' ? beforeTaxMinor - vatMinor : beforeTaxMinor;
+  const whtMinor = input.whtEnabled
+    ? Math.round((whtBaseMinor * (input.whtRateBps ?? WHT_RATE_BPS)) / 10000)
+    : 0;
   return {
     lineTotalsMinor,
     subtotalMinor,
     beforeTaxMinor,
     vatMinor,
-    grandTotalMinor:
-      input.vatEnabled && input.taxMode === 'INCLUSIVE'
-        ? beforeTaxMinor
-        : safe(beforeTaxMinor + vatMinor),
+    grandTotalMinor,
+    whtMinor,
+    netPayableMinor: grandTotalMinor - whtMinor,
   };
 }
