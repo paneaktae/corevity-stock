@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DocumentIssuer } from './signature';
 import { documentWarranty, type DocumentWarranty } from './warranty';
 import { money } from './schemas';
 import type { QuotationInvoiceLink } from './invoices';
@@ -177,6 +178,7 @@ export type Quotation = {
   netPayable: number;
   notes: string;
   createdBy: string;
+  issuer?: DocumentIssuer;
   createdAt: string;
   updatedAt: string;
   /** Latest invoice issued from this quotation (a cancelled one only if no other exists). */

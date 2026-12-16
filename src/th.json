@@ -1525,5 +1525,15 @@
   "Enter the exclusion.": "กรอกข้อยกเว้น",
   "Ordered by": "ผู้สั่งซื้อ",
   "Issued by": "ผู้ออกเอกสาร",
-  "Show signature boxes": "แสดงช่องลงนาม"
+  "Show signature boxes": "แสดงช่องลงนาม",
+  "My signature": "ลายเซ็นของฉัน",
+  "Draw with a mouse or finger, or upload an image. It prints on the quotations and invoices you create.": "เซ็นด้วยเมาส์หรือนิ้ว หรืออัปโหลดรูป ลายเซ็นจะพิมพ์บนใบเสนอราคาและใบแจ้งหนี้ที่คุณสร้าง",
+  "Save signature": "บันทึกลายเซ็น",
+  "Clear": "ล้าง",
+  "Upload image": "อัปโหลดรูป",
+  "Remove signature": "ลบลายเซ็น",
+  "Remove your signature?": "ลบลายเซ็นของคุณ?",
+  "Unable to read that image.": "อ่านไฟล์รูปนี้ไม่ได้",
+  "The signature image is too large.": "รูปลายเซ็นมีขนาดใหญ่เกินไป",
+  "The signature must be a PNG image.": "ลายเซ็นต้องเป็นรูป PNG"
 }

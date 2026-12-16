@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { DocumentIssuer } from './signature';
 import { documentWarranty, type DocumentWarranty } from './warranty';
 import { money } from './schemas';
 import type {
@@ -138,6 +139,7 @@ export type Invoice = {
   warrantyTerms: string;
   warrantyTermsEn: string;
   notes: string;
+  issuer?: DocumentIssuer;
   createdBy: string;
   createdAt: string;
   updatedAt: string;

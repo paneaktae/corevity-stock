@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { AppEnv, Bindings } from './auth';
 import { salespersonInput, type Salesperson } from '../shared/schemas';
+import { signatureInput, type DocumentIssuer } from '../shared/signature';
 import { workspaceSalesEmails } from './services/line';
 
 export async function listSalespeople(env: Bindings): Promise<Salesperson[]> {
@@ -40,7 +41,33 @@ export async function listSalespeople(env: Bindings): Promise<Salesperson[]> {
     );
 }
 
+/** Name and signature of a document's creator; blank parts print as empty lines. */
+export async function documentIssuer(database: D1Database, email: string): Promise<DocumentIssuer> {
+  const row = await database
+    .prepare("SELECT trim(first_name || ' ' || last_name) AS name,signature FROM salespeople WHERE email=?")
+    .bind(email)
+    .first<DocumentIssuer>();
+  return { name: row?.name ?? '', signature: row?.signature ?? '' };
+}
+
 export const salespeopleRoutes = new Hono<AppEnv>();
+// Only the signed-in person can see or change their own signature.
+salespeopleRoutes.get('/me/signature', async (c) =>
+  c.json({ signature: (await documentIssuer(c.env.DB, c.get('email'))).signature }),
+);
+salespeopleRoutes.put('/me/signature', async (c) => {
+  const { signature } = signatureInput.parse(await c.req.json());
+  const now = new Date().toISOString();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      'INSERT INTO salespeople(email,signature,updated_at) VALUES(?,?,?) ON CONFLICT(email) DO UPDATE SET signature=excluded.signature,updated_at=excluded.updated_at',
+    ).bind(c.get('email'), signature, now),
+    c.env.DB.prepare(
+      'INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) VALUES(?,?,?,?,?,?,?)',
+    ).bind(crypto.randomUUID(), 'salesperson', c.get('email'), 'updated', signature ? 'Signature saved' : 'Signature removed', c.get('email'), now),
+  ]);
+  return c.json({ ok: true });
+});
 salespeopleRoutes.get('/', async (c) => c.json(await listSalespeople(c.env)));
 salespeopleRoutes.put('/:email', async (c) => {
   const email = c.req.param('email').trim().toLowerCase();

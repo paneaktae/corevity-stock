@@ -332,6 +332,7 @@ export const salespeople = sqliteTable('salespeople', {
   firstName: text('first_name').notNull().default(''),
   lastName: text('last_name').notNull().default(''),
   phone: text('phone').notNull().default(''),
+  signature: text('signature').notNull().default(''),
   updatedAt: text('updated_at').notNull(),
 });
 export const chatMessages = sqliteTable('chat_messages', {

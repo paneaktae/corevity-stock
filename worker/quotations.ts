@@ -22,6 +22,7 @@ import {
   withBankAccount,
 } from './bank-accounts';
 import { parseWarranty } from '../shared/warranty';
+import { documentIssuer } from './salespeople';
 import {
   calculateQuotationTotals,
   fromMinor,
@@ -321,7 +322,7 @@ async function getQuote(database: D1Database, quoteId: string) {
     .bind(quoteId)
     .first<QuoteRow>();
   if (!row) fail(404, 'Quotation not found.');
-  const [items, history, profile, bank, invoice] = await Promise.all([
+  const [items, history, profile, bank, issuer, invoice] = await Promise.all([
     database
       .prepare(
         'SELECT i.*,p.status AS product_status,p.target_body_part AS product_spec FROM quotation_items i LEFT JOIN products p ON p.id=i.product_id WHERE i.quotation_id=? ORDER BY i.sort_order,i.rowid',
@@ -336,6 +337,7 @@ async function getQuote(database: D1Database, quoteId: string) {
       .all<Quotation['history'][number]>(),
     companyRow(database),
     resolveBankAccount(database, row.bank_account_id),
+    documentIssuer(database, row.created_by),
     database
       .prepare(
         "SELECT id,invoice_number AS invoiceNumber,status FROM invoices WHERE quotation_id=? ORDER BY status='CANCELLED',created_at DESC LIMIT 1",
@@ -346,7 +348,7 @@ async function getQuote(database: D1Database, quoteId: string) {
   return {
     row,
     items: items.results,
-    quote: toQuote(row, items.results, history.results, profile, bank, invoice),
+    quote: { ...toQuote(row, items.results, history.results, profile, bank, invoice), issuer },
   };
 }
 async function getCustomer(database: D1Database, customerId: string) {

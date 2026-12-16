@@ -194,4 +194,15 @@ describe('invoice print layout', () => {
     expect(english).toContain('<strong>Ordered by</strong>');
     expect(english).toContain('<strong>Issued by</strong>');
   });
+
+  it('puts the creator name and signature in the issuer box only', () => {
+    const fonts = { latinRegular: '', latinBold: '', thaiRegular: '', thaiBold: '' };
+    const signed = { ...doc, issuer: { name: 'สมชาย ใจดี', signature: 'data:image/png;base64,AAAA' } };
+    const options = { title: 'Invoice', englishTitle: 'INVOICE', secondDateLabel: 'Due date', showSignature: true };
+    const html = quotationPrintHtml(signed, {}, fonts, 'th', (v) => translate(v, 'th'), options);
+    expect(html.match(/data:image\/png;base64,AAAA/g)).toHaveLength(1);
+    expect(html).toContain('(<span>สมชาย ใจดี</span>)');
+    expect(html.indexOf('ผู้สั่งซื้อ')).toBeLessThan(html.indexOf('data:image/png;base64,AAAA'));
+    expect(quotationPrintHtml(signed, {}, fonts, 'th', (v) => translate(v, 'th'))).not.toContain('data:image/png;base64,AAAA');
+  });
 });

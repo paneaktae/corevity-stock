@@ -4682,3 +4682,7 @@ html[data-theme='dark'] .warranty-picker .warranty-exclusions h4, html[data-them
   .preview-dialog { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
   .preview-dialog-content { padding: 10px; }
 }
+
+/* My signature pad. */
+.my-signature { display: grid; gap: 10px; margin-top: 16px; justify-items: start; }
+.my-signature canvas { width: 100%; max-width: 600px; height: auto; border: 1.5px dashed var(--border); border-radius: 10px; background: #fff; touch-action: none; cursor: crosshair; }

@@ -37,6 +37,7 @@ import {
 } from './quotations';
 import { attachmentMime } from './finance';
 import { parseWarranty } from '../shared/warranty';
+import { documentIssuer } from './salespeople';
 import { englishTerm } from '../shared/quotations';
 import { ensureCommissionNotes } from './commission';
 import {
@@ -278,7 +279,7 @@ async function getInvoice(database: D1Database, invoiceId: string) {
     .bind(invoiceId)
     .first<InvoiceRow>();
   if (!row) fail(404, 'Invoice not found.');
-  const [items, history, profile, bank, attachments] = await Promise.all([
+  const [items, history, profile, bank, issuer, attachments] = await Promise.all([
     database
       .prepare(
         'SELECT ii.*,p.status AS product_status,p.target_body_part AS product_spec,r.customer_id AS reserved_for FROM invoice_items ii LEFT JOIN products p ON p.id=ii.product_id LEFT JOIN reservations r ON r.product_id=ii.product_id WHERE ii.invoice_id=? ORDER BY ii.sort_order,ii.rowid',
@@ -293,6 +294,7 @@ async function getInvoice(database: D1Database, invoiceId: string) {
       .all<Invoice['history'][number]>(),
     companyRow(database),
     resolveBankAccount(database, row.bank_account_id),
+    documentIssuer(database, row.created_by),
     database
       .prepare(
         'SELECT id,file_name AS fileName,mime_type AS mimeType,file_size AS fileSize,created_by AS createdBy,created_at AS createdAt FROM invoice_attachments WHERE invoice_id=? ORDER BY created_at,id',
@@ -303,7 +305,7 @@ async function getInvoice(database: D1Database, invoiceId: string) {
   return {
     row,
     items: items.results,
-    invoice: toInvoice(row, items.results, history.results, profile, bank, attachments.results),
+    invoice: { ...toInvoice(row, items.results, history.results, profile, bank, attachments.results), issuer },
   };
 }
 async function reserveInvoiceNumber(database: D1Database, year: number) {

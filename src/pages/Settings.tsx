@@ -1,4 +1,5 @@
 import { SalespeopleSettings } from '../components/SalespeopleSettings';
+import { MySignature } from '../components/MySignature';
 import { BrandSettings } from '../components/BrandSettings';
 import { CategorySettings } from '../components/CategorySettings';
 import { QuotationSettingsPanel } from '../components/QuotationSettingsPanel';
@@ -91,6 +92,7 @@ export function SettingsPage() {
           className="settings-panel"
         >
           <SalespeopleSettings canManageUsers={data.canManageUsers} />
+          <MySignature />
         </section>
       )}
       {tab === 'bank' && (

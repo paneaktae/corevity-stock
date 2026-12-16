@@ -3978,3 +3978,26 @@ describe('warranty sets', () => {
     expect(list.map((set) => set.id)).not.toContain(first.id);
   });
 });
+
+describe('my signature', () => {
+  it('saves only PNG signatures and prints the creator on their quotations', async () => {
+    const png = 'data:image/png;base64,iVBORw0KGgo=';
+    expect((await request('/salespeople/me/signature', 'PUT', { signature: 'data:text/html;base64,AAAA' })).status).toBe(422);
+    expect((await request('/salespeople/me/signature', 'PUT', { signature: png })).status).toBe(200);
+    expect(await json<{ signature: string }>(await request('/salespeople/me/signature'))).toEqual({ signature: png });
+    const buyer = await customer();
+    const item = await product('Signed Quote');
+    const created = await json<Quotation>(await request('/quotations', 'POST', {
+      customerId: buyer.id, issueDate: '2026-12-16', validUntil: '2027-01-16', currency: 'THB',
+      items: [{ productId: item.id, imageId: null, displayName: 'S', description: '', quantity: 1, unitPrice: 10, discount: 0 }],
+      discount: 0, deliveryFee: 0, installationFee: 0, otherCharges: 0, vatEnabled: false, vatRate: 7, taxMode: 'EXCLUSIVE',
+      paymentTerms: '', deliveryTerms: '', warrantyTerms: '', notes: '',
+    }));
+    const quoted = await json<Quotation>(await request(`/quotations/${created.id}`));
+    expect(quoted.issuer?.signature).toBe(png);
+    const invoice = await json<Invoice>(await request('/invoices', 'POST', { quotationId: created.id }));
+    expect((await json<Invoice>(await request(`/invoices/${invoice.id}`))).issuer?.signature).toBe(png);
+    expect((await request('/salespeople/me/signature', 'PUT', { signature: '' })).status).toBe(200);
+    expect((await json<Quotation>(await request(`/quotations/${created.id}`))).issuer?.signature).toBe('');
+  });
+});
