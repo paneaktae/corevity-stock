@@ -383,8 +383,8 @@ export function InvoicePage() {
         {invoice.whtEnabled && <><div><span>{t('Withholding tax')} ({invoice.whtRate}%)</span><strong>-{formatCurrency(invoice.whtAmount, invoice.currency)}</strong></div><div className="quotation-grand-total"><span>{t('Net payable')}</span><strong>{formatCurrency(invoice.netPayable, invoice.currency)}</strong></div></>}
         {invoice.depositAmount > 0 && <><div><span>{t('Deposit')}</span><strong>{formatCurrency(invoice.depositAmount, invoice.currency)}</strong></div><div><span>{t('Balance due')}</span><strong>{formatCurrency(balance, invoice.currency)}</strong></div></>}
       </div>
-      <PaymentInfo company={invoice.company} />
-      {([['Payment terms', invoice.paymentTerms, invoice.paymentTermsEn], ['Warranty terms', invoice.warrantyTerms, invoice.warrantyTermsEn]] as const).map(([label, thai, english]) => <BilingualTermText key={label} label={label} thai={thai} english={english} />)}
+      <PaymentInfo company={invoice.company} terms={{ thai: invoice.paymentTerms, english: invoice.paymentTermsEn }} />
+      {([['Warranty terms', invoice.warrantyTerms, invoice.warrantyTermsEn]] as const).map(([label, thai, english]) => <BilingualTermText key={label} label={label} thai={thai} english={english} />)}
       {invoice.notes && <div className="quotation-detail-term"><strong>{t('Additional notes')}</strong><p>{invoice.notes}</p></div>}
       <InvoiceSlips invoice={invoice} onChange={reload} />
       <InvoiceDeliveries invoiceId={invoice.id} invoiceStatus={invoice.status} />

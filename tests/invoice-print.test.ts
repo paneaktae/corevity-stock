@@ -141,4 +141,15 @@ describe('invoice print layout', () => {
     expect(english).toContain('<dt>Bank account name</dt><dd>Corevity Co., Ltd.</dd>');
     expect(english).toContain('<div class="payment-number">123-4-56789-0</div>');
   });
+
+  it('puts the payment terms in the payment box, with or without a bank account', () => {
+    const fonts = { latinRegular: '', latinBold: '', thaiRegular: '', thaiBold: '' };
+    const withTerms = { ...doc, paymentTerms: 'มัดจำ 50%', paymentTermsEn: '50% deposit', company: { ...doc.company, bankDetails: 'บริษัท', bankAccountNumber: '123-4-56789-0' } };
+    const plain = quotationPrintHtml(withTerms, {}, fonts, 'en', (v) => v);
+    expect(plain).toContain('<div class="payment-terms"><strong>Payment terms</strong><p>50% deposit</p></div>');
+    expect(plain).not.toContain('123-4-56789-0');
+    expect(plain.match(/50% deposit/g)).toHaveLength(1);
+    const invoice = quotationPrintHtml(withTerms, {}, fonts, 'th', (v) => v, { title: 'Invoice', englishTitle: 'INVOICE', secondDateLabel: 'Due date', showBankAccount: true });
+    expect(invoice.indexOf('123-4-56789-0')).toBeLessThan(invoice.indexOf('มัดจำ 50%'));
+  });
 });
