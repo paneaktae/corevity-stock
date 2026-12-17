@@ -87,6 +87,30 @@ export function planSheet(options: SheetOptions) {
   // Room: floor tint and walls.
   out.push(`<polygon points="${outline.map(pt).join(' ')}" fill="#f7f8fa" stroke="#1f2933" stroke-width="0.9" stroke-linejoin="miter"/>`);
 
+  /**
+   * Every machine gets its size (width × depth in cm, as in the table). It goes under the number
+   * when it fits, along the long side when the machine is narrow, and beside the machine when it is tiny.
+   */
+  const sizeLabel = (item: SpaceLayoutItem, box: { x: number; y: number; w: number; d: number }, numberSize: number) => {
+    const turned = facingOf(item) % 180 !== 0;
+    const text = `${turned ? item.d : item.w}×${turned ? item.w : item.d}`;
+    const wide = text.length * 0.52; // text width per millimetre of font size
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.d / 2;
+    const across = Math.min(1.9, (box.w - 1) / wide);
+    // The line sits under the number and must stay inside the machine.
+    if (across >= 1.25 && cy + numberSize * 0.35 + across * 1.5 <= box.y + box.d - 0.5) {
+      return `<text x="${round(cx)}" y="${round(cy + numberSize * 0.35 + across * 1.5)}" font-size="${round(across)}" text-anchor="middle" fill="#475467">${text}</text>`;
+    }
+    const along = Math.min(1.9, (box.d - 1) / wide);
+    if (along >= 1.25 && box.w >= numberSize + 2.6) {
+      const tx = round(box.x + box.w - 1);
+      return `<text transform="translate(${tx} ${round(cy)}) rotate(-90)" y="0.5" font-size="${round(along)}" text-anchor="middle" fill="#475467">${text}</text>`;
+    }
+    // Too small to hold it: written to the right of the machine on a white halo.
+    return `<text x="${round(box.x + box.w + 0.9)}" y="${round(cy + 0.5)}" font-size="1.5" fill="#475467" stroke="#fff" stroke-width="0.5" paint-order="stroke">${text}</text>`;
+  };
+
   // Machines.
   for (const item of floor.items) {
     const x = px(item.x);
@@ -108,10 +132,7 @@ export function planSheet(options: SheetOptions) {
     out.push(`<polygon points="${triangle}" fill="#fff" stroke="#3b4656" stroke-width="0.12"/>`);
     const fontSize = Math.max(1.4, Math.min(3.2, Math.min(w, d) * 0.45, w * 0.5));
     out.push(`<text x="${round(cx)}" y="${round(cy + fontSize * 0.35)}" font-size="${round(fontSize)}" font-weight="700" text-anchor="middle" fill="#111827">${numbers.get(item.id)}</text>`);
-    if (options.showSizes && w > 11 && d > 8) {
-      const small = Math.min(1.8, w / 9);
-      out.push(`<text x="${round(cx)}" y="${round(cy + fontSize * 0.35 + small * 1.5)}" font-size="${round(small)}" text-anchor="middle" fill="#475467">${item.w}×${item.d}</text>`);
-    }
+    if (options.showSizes) out.push(sizeLabel(item, { x, y, w, d }, fontSize));
   }
 
   // Dimension lines, outside the walls. Each has extension lines, 45° ticks and the length in metres.

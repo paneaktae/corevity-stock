@@ -51,4 +51,13 @@ describe('plan export', () => {
     expect(html).toContain('size:420mm 297mm');
     expect(html.match(/class="sheet"/g)?.length).toBe(2);
   });
+  it('writes the size of every machine, however small', () => {
+    const tiny: SpaceFloor = { ...rect, items: [item('a', 'Treadmills', 50, 50, 90, 210), item('b', 'Bench', 200, 50, 65, 140), item('c', 'Water Cooler', 400, 50, 40, 40), item('d', 'Plant', 500, 50, 30, 30), item('e', 'Rack', 400, 300, 200, 170, 90)] };
+    const { svg } = planSheet(options(tiny));
+    for (const text of ['90×210', '65×140', '40×40', '30×30', '170×200']) expect(svg, text).toContain(`>${text}<`);
+    // Machine labels on the plan use their own grey; the table does not.
+    const labelled = (markup: string) => markup.match(/fill="#475467"/g)?.length ?? 0;
+    expect(labelled(svg)).toBe(5);
+    expect(labelled(planSheet({ ...options(tiny), showSizes: false }).svg)).toBe(0);
+  });
 });
