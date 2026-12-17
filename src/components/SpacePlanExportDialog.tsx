@@ -56,7 +56,6 @@ export function SpacePlanExportDialog({
   const frame = useRef<HTMLIFrameElement>(null);
   const [paper, setPaper] = useState<Paper>('A4');
   const [scope, setScope] = useState(currentFloorId);
-  const [showSizes, setShowSizes] = useState(true);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (dialog.current && !dialog.current.open) dialog.current.showModal();
@@ -67,8 +66,8 @@ export function SpacePlanExportDialog({
   const chosen = useMemo(() => (scope === 'all' ? floors : floors.filter((floor) => floor.id === scope)), [floors, scope]);
   const sheets = useMemo(() => {
     const date = new Date().toISOString().slice(0, 10);
-    return chosen.map((floor) => planSheet({ floor, designName, customer, date, preparedBy, paper, showSizes, labels: labels() }));
-  }, [chosen, designName, customer, preparedBy, paper, showSizes]);
+    return chosen.map((floor) => planSheet({ floor, designName, customer, date, preparedBy, paper, labels: labels() }));
+  }, [chosen, designName, customer, preparedBy, paper]);
   const html = useMemo(() => sheetsHtml(sheets.map((sheet) => sheet.svg), paper, `${designName} · ${localized('Floor plan', 'แปลน')}`), [sheets, paper, designName]);
   const single = sheets.length === 1;
 
@@ -116,7 +115,6 @@ export function SpacePlanExportDialog({
                 <option value="all">{localized('All floors (print)', 'ทุกชั้น (พิมพ์)')}</option>
               </select></label>
           )}
-          <label className="quotation-check"><input type="checkbox" checked={showSizes} onChange={(event) => setShowSizes(event.target.checked)} />{localized('Show machine sizes on the plan', 'แสดงขนาดเครื่องบนแปลน')}</label>
         </div>
         <div className="space-export-actions">
           <button type="button" className="primary" onClick={print}><Printer size={16} />{localized('Print / save as PDF', 'พิมพ์ / บันทึกเป็น PDF')}</button>

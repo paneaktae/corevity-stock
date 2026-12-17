@@ -10,7 +10,7 @@ const labels: SheetLabels = {
 };
 const item = (id: string, type: string, x: number, y: number, w: number, d: number, facing?: 0 | 90 | 180 | 270) => ({ id, type, label: type, x, y, w, d, ...(facing === undefined ? {} : { facing }) });
 const rect: SpaceFloor = { id: 'f', name: 'Floor 1', roomW: 800, roomD: 600, items: [item('a', 'Treadmills', 50, 50, 90, 210), item('b', 'Treadmills', 200, 50, 90, 210), item('c', 'Rack', 400, 300, 200, 170, 180), item('d', 'Treadmills', 600, 50, 210, 90, 90)] };
-const options = (floor: SpaceFloor, paper: 'A4' | 'A3' = 'A4') => ({ floor, designName: 'Test <gym> & co', customer: '', date: '2026-12-17', preparedBy: 'Demo', paper, showSizes: true, labels });
+const options = (floor: SpaceFloor, paper: 'A4' | 'A3' = 'A4') => ({ floor, designName: 'Test <gym> & co', customer: '', date: '2026-12-17', preparedBy: 'Demo', paper, labels });
 
 describe('plan export', () => {
   it('lists machines of one kind and size together and numbers them', () => {
@@ -26,7 +26,7 @@ describe('plan export', () => {
     expect(svg.match(/<rect [^>]*fill="#(?:d9e8fb|e1f1e6|e4def6|fde8c8|e7e9ee|fbdada|d5eff0)"/g)?.length).toBe(4);
     for (const text of ['8.00', '6.00', '1 : 50', 'Equipment list', 'Test &lt;gym&gt; &amp; co']) expect(svg, text).toContain(text);
     expect(svg).not.toContain('Test <gym>');
-    expect(svg).toContain('90×210');
+    expect(svg).toContain('>90×210<');
   });
   it('dimensions every wall of an L-shaped room and its overall size', () => {
     const floor: SpaceFloor = { ...rect, roomW: 1200, roomD: 900, outline: shapeCorners('l', 1200, 900), items: [] };
@@ -51,13 +51,10 @@ describe('plan export', () => {
     expect(html).toContain('size:420mm 297mm');
     expect(html.match(/class="sheet"/g)?.length).toBe(2);
   });
-  it('writes the size of every machine, however small', () => {
-    const tiny: SpaceFloor = { ...rect, items: [item('a', 'Treadmills', 50, 50, 90, 210), item('b', 'Bench', 200, 50, 65, 140), item('c', 'Water Cooler', 400, 50, 40, 40), item('d', 'Plant', 500, 50, 30, 30), item('e', 'Rack', 400, 300, 200, 170, 90)] };
-    const { svg } = planSheet(options(tiny));
-    for (const text of ['90×210', '65×140', '40×40', '30×30', '170×200']) expect(svg, text).toContain(`>${text}<`);
-    // Machine labels on the plan use their own grey; the table does not.
-    const labelled = (markup: string) => markup.match(/fill="#475467"/g)?.length ?? 0;
-    expect(labelled(svg)).toBe(5);
-    expect(labelled(planSheet({ ...options(tiny), showSizes: false }).svg)).toBe(0);
+  it('keeps sizes in the table and off the drawing', () => {
+    const { svg } = planSheet(options(rect));
+    // Sizes appear once per kind in the table only, never as labels on the machines.
+    expect(svg.match(/90×210/g)?.length).toBe(1);
+    expect(svg).not.toContain('fill="#475467"');
   });
 });
