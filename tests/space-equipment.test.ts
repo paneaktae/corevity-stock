@@ -3,9 +3,10 @@ import { Box3, Vector3 } from 'three';
 import { equipment, equipmentGroups } from '../shared/space-equipment';
 import { equipmentModel } from '../src/components/space3d/models';
 import { extraModels } from '../src/components/space3d/extra';
+import type { Facing } from '../shared/space-facing';
 
-const size = (type: string, w: number, d: number) =>
-  new Box3().setFromObject(equipmentModel(type, w, d, extraModels)).getSize(new Vector3());
+const size = (type: string, w: number, d: number, facing: Facing = 0) =>
+  new Box3().setFromObject(equipmentModel(type, w, d, extraModels, facing)).getSize(new Vector3());
 
 describe('gym space equipment', () => {
   it('has unique keys in known groups and footprints the layout can save', () => {
@@ -35,8 +36,19 @@ describe('gym space equipment', () => {
   });
   it('turns the model with a rotated footprint', () => {
     const normal = size('Treadmills', 0.9, 2.1);
-    const turned = size('Treadmills', 2.1, 0.9);
-    expect(turned.x).toBeCloseTo(normal.z, 3);
-    expect(turned.z).toBeCloseTo(normal.x, 3);
+    for (const facing of [90, 270] as const) {
+      const turned = size('Treadmills', 2.1, 0.9, facing);
+      expect(turned.x).toBeCloseTo(normal.z, 3);
+      expect(turned.z).toBeCloseTo(normal.x, 3);
+    }
+    const down = size('Treadmills', 0.9, 2.1, 180);
+    expect(down.x).toBeCloseTo(normal.x, 3);
+    expect(down.z).toBeCloseTo(normal.z, 3);
+  });
+  it('puts the front of the model on the side it faces', () => {
+    // The treadmill console is at the front: its centre sits on the facing side of the model.
+    const centre = (facing: Facing) => new Box3().setFromObject(equipmentModel('Treadmills', facing % 180 ? 2.1 : 0.9, facing % 180 ? 0.9 : 2.1, extraModels, facing)).getCenter(new Vector3());
+    expect(centre(0).z).toBeLessThan(centre(180).z);
+    expect(centre(90).x).toBeGreaterThan(centre(270).x);
   });
 });

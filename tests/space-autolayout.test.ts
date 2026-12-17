@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { autoLayout, layoutStyles, usedShare, type PlacedItem } from '../shared/space-autolayout';
 import { equipment } from '../shared/space-equipment';
+import { rectInside, shapeCorners } from '../shared/space-room';
 
 const rooms: [number, number][] = [[200, 200], [300, 400], [400, 500], [600, 800], [1000, 1200], [1200, 2000], [3000, 4000], [250, 1500], [1500, 300]];
 const tooClose = (a: PlacedItem, b: PlacedItem, gap: number) =>
@@ -43,5 +44,21 @@ describe('automatic gym layout', () => {
     expect(usedShare(balanced, 1000, 1200, 60)).toBeLessThanOrEqual(0.749);
     expect(autoLayout(room).length).toBeGreaterThan(balanced.length);
     expect(autoLayout({ ...room, roomW: 250, roomD: 300, maxUsed: 0.749 }).length).toBeGreaterThan(0);
+  });
+  it('fits an L-shaped room: every item inside the walls and apart from the others', () => {
+    const outline = shapeCorners('l', 1200, 1000);
+    for (const { key } of layoutStyles)
+      for (const clearance of [0, 60]) {
+        const items = autoLayout({ roomW: 1200, roomD: 1000, outline, style: key, clearance, includeFacility: true });
+        expect(items.length, key).toBeGreaterThan(0);
+        for (const [index, item] of items.entries()) {
+          expect(rectInside({ x: item.x, y: item.y, w: item.w, d: item.d }, outline), `${key} ${item.type}`).toBe(true);
+          for (const other of items.slice(index + 1)) expect(tooClose(item, other, Math.max(clearance, 40) - 1), `${key} ${item.type}/${other.type}`).toBe(false);
+        }
+      }
+    const rectangle = autoLayout({ roomW: 1200, roomD: 1000, style: 'general', clearance: 60, includeFacility: false });
+    const shaped = autoLayout({ roomW: 1200, roomD: 1000, outline, style: 'general', clearance: 60, includeFacility: false });
+    expect(shaped.length).toBeLessThan(rectangle.length);
+    expect(usedShare(shaped, 1200, 1000, 60, outline)).toBeLessThanOrEqual(1);
   });
 });

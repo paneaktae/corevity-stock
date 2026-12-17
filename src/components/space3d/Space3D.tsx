@@ -3,8 +3,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { equipmentModel } from './models';
 import { extraModels } from './extra';
+import { facingOf, turnClockwise, turnCounterClockwise, type Facing } from '../../../shared/space-facing';
+import { insideSpans, outwardNormals, rectOutline, type Point } from '../../../shared/space-room';
 
-type Item = { id: string; type: string; label: string; x: number; y: number; w: number; d: number };
+type Item = { id: string; type: string; label: string; x: number; y: number; w: number; d: number; facing?: Facing };
 type View = 'angle' | 'top' | 'eye';
 
 /** A name tag that always faces the camera. */
@@ -39,16 +41,31 @@ function nameTag(text: string) {
 export default function Space3D({
   roomW,
   roomD,
+  outline,
   items,
   overlapping,
+  selectedId,
+  onSelect,
+  onFace,
   labels,
 }: {
   roomW: number;
   roomD: number;
+  /** Corners of a room that is not a rectangle. */
+  outline?: Point[];
   items: Item[];
   overlapping: Set<string>;
-  labels: { angle: string; top: string; eye: string; names: string; hint: string; unsupported: string };
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  onFace: (id: string, facing: Facing) => void;
+  labels: {
+    angle: string; top: string; eye: string; names: string; hint: string; unsupported: string;
+    facing: string; north: string; east: string; south: string; west: string; left: string; right: string;
+  };
 }) {
+  const select = useRef(onSelect);
+  select.current = onSelect;
+  const selected = items.find((item) => item.id === selectedId) ?? null;
   const host = useRef<HTMLDivElement>(null);
   const api = useRef<{ look: (view: View) => void } | null>(null);
   const camera = useRef<{ position: THREE.Vector3; target: THREE.Vector3; room: string } | null>(null);
@@ -93,34 +110,62 @@ export default function Space3D({
       scene.add(mesh);
       return mesh;
     };
-    flat(W, D, 0x6d7480, W / 2, D / 2, 0);
-    // One-metre lines help judge distances.
+    const corners = outline ?? rectOutline(roomW, roomD);
+    // The floor takes the shape of the room (scene x = plan x, scene z = plan y).
+    const floorShape = new THREE.Shape(corners.map((corner) => new THREE.Vector2(corner.x / 100, corner.y / 100)));
+    const floorMesh = new THREE.Mesh(new THREE.ShapeGeometry(floorShape), new THREE.MeshStandardMaterial({ color: 0x6d7480, roughness: 0.95, side: THREE.DoubleSide }));
+    floorMesh.rotation.x = Math.PI / 2;
+    floorMesh.receiveShadow = true;
+    scene.add(floorMesh);
+    // One-metre lines help judge distances, only where there is floor.
     const points: number[] = [];
-    for (let x = 1; x < W; x++) points.push(x, 0.003, 0, x, 0.003, D);
-    for (let z = 1; z < D; z++) points.push(0, 0.003, z, W, 0.003, z);
+    for (let x = 1; x < W; x++) for (const [from, to] of insideSpans(corners, 'x', x * 100)) points.push(x, 0.003, from / 100, x, 0.003, to / 100);
+    for (let z = 1; z < D; z++) for (const [from, to] of insideSpans(corners, 'y', z * 100)) points.push(from / 100, 0.003, z, to / 100, 0.003, z);
     const grid = new THREE.BufferGeometry();
     grid.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
     scene.add(new THREE.LineSegments(grid, new THREE.LineBasicMaterial({ color: 0x848c99 })));
-    // Two tall walls at the back and left; low edges on the sides we look through.
     const wall = new THREE.MeshStandardMaterial({ color: 0xf4f6f9, roughness: 0.9 });
-    const slab = (w: number, h: number, d: number, x: number, z: number) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wall);
-      mesh.position.set(x, h / 2, z);
+    // Walls facing away from the camera (up and left on the plan) are tall; the rest stay low so we can look in.
+    const normals = outwardNormals(corners);
+    corners.forEach((a, index) => {
+      const b = corners[(index + 1) % corners.length];
+      const length = Math.hypot(b.x - a.x, b.y - a.y) / 100;
+      if (length < 0.02) return;
+      const normal = normals[index];
+      const tall = normal.x + normal.y < -0.01;
+      const thickness = tall ? 0.1 : 0.08;
+      const height = tall ? 2.7 : 0.12;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(length + thickness, height, thickness), wall);
+      // Sit just outside the room, centred on the wall line.
+      mesh.position.set((a.x + b.x) / 200 + normal.x * thickness / 2, height / 2, (a.y + b.y) / 200 + normal.y * thickness / 2);
+      mesh.rotation.y = -Math.atan2(b.y - a.y, b.x - a.x);
       mesh.receiveShadow = true;
       scene.add(mesh);
-    };
-    slab(W + 0.1, 2.7, 0.1, W / 2 - 0.05, -0.05);
-    slab(0.1, 2.7, D, -0.05, D / 2);
-    slab(W, 0.12, 0.08, W / 2, D + 0.04);
-    slab(0.08, 0.12, D, W + 0.04, D / 2);
+    });
 
+    const pickable: THREE.Object3D[] = [];
     for (const item of items) {
       const x = (item.x + item.w / 2) / 100;
       const z = (item.y + item.d / 2) / 100;
       if (overlapping.has(item.id)) flat(item.w / 100, item.d / 100, 0xd9534f, x, z, 0.006);
-      const model = equipmentModel(item.type, item.w / 100, item.d / 100, extraModels);
+      const model = equipmentModel(item.type, item.w / 100, item.d / 100, extraModels, facingOf(item));
       model.position.set(x, 0, z);
+      model.userData.id = item.id;
       scene.add(model);
+      pickable.push(model);
+      if (item.id === selectedId) {
+        // A blue plate under the chosen machine, with an arrow on the side it faces.
+        flat(item.w / 100 + 0.12, item.d / 100 + 0.12, 0x2f6fed, x, z, 0.008);
+        const sideX = [0, 1, 0, -1][facingOf(item) / 90];
+        const sideZ = [-1, 0, 1, 0][facingOf(item) / 90];
+        const reach = (sideX ? item.w : item.d) / 200 + 0.28;
+        const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.34, 3), new THREE.MeshBasicMaterial({ color: 0x2f6fed }));
+        arrow.rotation.order = 'YXZ';
+        arrow.rotation.x = -Math.PI / 2;
+        arrow.rotation.y = (-facingOf(item) * Math.PI) / 180;
+        arrow.position.set(x + sideX * reach, 0.02, z + sideZ * reach);
+        scene.add(arrow);
+      }
       if (showNames) {
         const tag = nameTag(item.label);
         tag.position.set(x, new THREE.Box3().setFromObject(model).max.y + 0.22, z);
@@ -158,6 +203,22 @@ export default function Space3D({
       render();
     };
     controls.addEventListener('change', render);
+    // A tap (not a drag) on a machine selects it; a tap on the floor clears it.
+    const ray = new THREE.Raycaster();
+    let down: { x: number; y: number } | null = null;
+    const onDown = (event: PointerEvent) => { down = { x: event.clientX, y: event.clientY }; };
+    const onUp = (event: PointerEvent) => {
+      if (!down || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 5) return;
+      down = null;
+      const box = renderer.domElement.getBoundingClientRect();
+      ray.setFromCamera(new THREE.Vector2(((event.clientX - box.left) / box.width) * 2 - 1, -((event.clientY - box.top) / box.height) * 2 + 1), view);
+      const hit = ray.intersectObjects(pickable, true)[0];
+      let found: THREE.Object3D | null = hit?.object ?? null;
+      while (found && !found.userData.id) found = found.parent;
+      select.current(found ? (found.userData.id as string) : null);
+    };
+    renderer.domElement.addEventListener('pointerdown', onDown);
+    renderer.domElement.addEventListener('pointerup', onUp);
     const observer = new ResizeObserver(resize);
     observer.observe(element);
     // Keep the viewpoint when only the contents changed.
@@ -173,6 +234,8 @@ export default function Space3D({
 
     return () => {
       api.current = null;
+      renderer.domElement.removeEventListener('pointerdown', onDown);
+      renderer.domElement.removeEventListener('pointerup', onUp);
       observer.disconnect();
       controls.dispose();
       scene.traverse((object) => {
@@ -186,7 +249,7 @@ export default function Space3D({
       renderer.forceContextLoss();
       renderer.domElement.remove();
     };
-  }, [roomW, roomD, items, overlapping, showNames]);
+  }, [roomW, roomD, outline, items, overlapping, showNames, selectedId]);
 
   if (failed) return <p className="space-warning">{labels.unsupported}</p>;
   return (
@@ -198,6 +261,20 @@ export default function Space3D({
         <label><input type="checkbox" checked={showNames} onChange={(event) => setShowNames(event.target.checked)} />{labels.names}</label>
       </div>
       <div ref={host} className="space3d-view" />
+      {selected && (
+        <div className="space3d-selected" role="group" aria-label={labels.facing}>
+          <strong>{selected.label}</strong>
+          <span className="space3d-turn">
+            <button type="button" aria-label={labels.left} title={labels.left} onClick={() => onFace(selected.id, turnCounterClockwise(facingOf(selected)))}>⟲</button>
+            <button type="button" aria-label={labels.right} title={labels.right} onClick={() => onFace(selected.id, turnClockwise(facingOf(selected)))}>⟳</button>
+          </span>
+          <span className="space3d-compass">
+            {([[0, '↑', labels.north], [90, '→', labels.east], [180, '↓', labels.south], [270, '←', labels.west]] as const).map(([facing, arrow, name]) => (
+              <button key={facing} type="button" className={facingOf(selected) === facing ? 'active' : ''} aria-pressed={facingOf(selected) === facing} title={name} onClick={() => onFace(selected.id, facing)}>{arrow}<small>{name}</small></button>
+            ))}
+          </span>
+        </div>
+      )}
       <p className="space3d-hint">{labels.hint}</p>
     </div>
   );

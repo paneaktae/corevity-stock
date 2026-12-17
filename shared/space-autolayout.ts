@@ -1,4 +1,5 @@
 import { equipment } from './space-equipment';
+import { polygonArea, rectInside, roomMask, type Point } from './space-room';
 
 /**
  * Automatic floor plan. The room is filled in rows from the back wall to the
@@ -81,22 +82,24 @@ type Unit = { type: string; w: number; d: number; zone: Zone };
 const WALL = 20;
 
 /** Share of the floor covered by items plus their walking space, as the designer measures it. */
-export function usedShare(items: PlacedItem[], roomW: number, roomD: number, clearance: number) {
+export function usedShare(items: PlacedItem[], roomW: number, roomD: number, clearance: number, outline?: Point[]) {
   const cell = 10;
   const cols = Math.ceil(roomW / cell);
-  const cells = new Uint8Array(cols * Math.ceil(roomD / cell));
+  const rows = Math.ceil(roomD / cell);
+  const cells = new Uint8Array(cols * rows);
+  const mask = outline ? roomMask(outline, cols, rows, cell) : null;
   let count = 0;
   for (const item of items) {
     const x1 = Math.ceil(Math.min(roomW, item.x + item.w + clearance) / cell);
     const y1 = Math.ceil(Math.min(roomD, item.y + item.d + clearance) / cell);
     for (let y = Math.floor(Math.max(0, item.y - clearance) / cell); y < y1; y++)
       for (let x = Math.floor(Math.max(0, item.x - clearance) / cell); x < x1; x++)
-        if (!cells[y * cols + x]) {
+        if (!cells[y * cols + x] && (!mask || mask[y * cols + x])) {
           cells[y * cols + x] = 1;
           count++;
         }
   }
-  return (count * cell * cell) / (roomW * roomD);
+  return (count * cell * cell) / (outline ? polygonArea(outline) : roomW * roomD);
 }
 
 /** Lays the units out in rows; null when they do not all fit. */
@@ -140,9 +143,49 @@ function arrange(units: Unit[], roomW: number, roomD: number, gap: number): Plac
   return placed;
 }
 
+/**
+ * Rows for a room that is not a rectangle. Each row is as deep as its first item;
+ * the stretches of the row where it fits between the walls (with the wall gap)
+ * are filled from the left. Null when an item finds no place.
+ */
+function arrangeInside(units: Unit[], outline: Point[], roomD: number, gap: number): PlacedItem[] | null {
+  const queue = [...units].sort((a, b) => zoneOrder.indexOf(a.zone) - zoneOrder.indexOf(b.zone) || b.d - a.d || a.type.localeCompare(b.type));
+  const placed: PlacedItem[] = [];
+  const xs = Math.max(...outline.map((p) => p.x));
+  let y = WALL;
+  while (queue.length && y + queue[0].d <= roomD - WALL) {
+    const depth = queue[0].d;
+    // Free stretches of this row, scanning in 10 cm steps with a wall gap around the band.
+    const open = (x: number) => rectInside({ x: x - WALL, y: y - WALL, w: 10 + WALL * 2, d: depth + WALL * 2 }, outline);
+    const spans: [number, number][] = [];
+    for (let x = 0; x < xs; x += 10) {
+      if (!open(x)) continue;
+      const last = spans[spans.length - 1];
+      if (last && last[1] === x) last[1] = x + 10;
+      else spans.push([x, x + 10]);
+    }
+    let any = false;
+    for (const [from, to] of spans) {
+      let x = from + WALL;
+      for (let i = 0; i < queue.length; ) {
+        const unit = queue[i];
+        if (unit.d <= depth + 40 && x + unit.w <= to - WALL + 10 && rectInside({ x: x - WALL, y: y - WALL, w: unit.w + WALL * 2, d: unit.d + WALL * 2 }, outline)) {
+          placed.push({ type: unit.type, x, y, w: unit.w, d: unit.d });
+          x += unit.w + gap;
+          queue.splice(i, 1);
+          any = true;
+        } else i++;
+      }
+    }
+    y += depth + (any ? gap + 60 : 10);
+  }
+  return queue.length ? null : placed;
+}
+
 export function autoLayout({
   roomW,
   roomD,
+  outline,
   style,
   clearance,
   includeFacility,
@@ -151,6 +194,8 @@ export function autoLayout({
 }: {
   roomW: number;
   roomD: number;
+  /** Corners of a room that is not a rectangle. */
+  outline?: Point[];
   style: LayoutStyle;
   clearance: number;
   includeFacility: boolean;
@@ -172,16 +217,16 @@ export function autoLayout({
     // Turn an item that is too wide for a narrow room.
     const turn = entry.w > roomW - WALL * 2 && entry.d <= roomW - WALL * 2;
     units.push({ type, w: turn ? entry.d : entry.w, d: turn ? entry.w : entry.d, zone: zoneOf(type) });
-    const next = arrange(units, roomW, roomD, gap);
+    const next = outline ? arrangeInside(units, outline, roomD, gap) : arrange(units, roomW, roomD, gap);
     // The first item is always allowed, so a small room is not left empty.
-    if (next && (!result.length || maxUsed >= 1 || usedShare(next, roomW, roomD, clearance) <= maxUsed)) {
+    if (next && (!result.length || maxUsed >= 1 || usedShare(next, roomW, roomD, clearance, outline) <= maxUsed)) {
       result = next;
       count.set(type, (count.get(type) ?? 0) + 1);
     } else units.pop();
   };
   // Reception first so it is not squeezed out by equipment (larger rooms only).
   if (includeFacility) {
-    const area = roomW * roomD; // cm²
+    const area = outline ? polygonArea(outline) : roomW * roomD; // cm²
     const chosen = area >= 800_000 ? facilities.map(([type]) => type) : area >= 400_000 ? ['Reception', 'Water Cooler'] : ['Water Cooler'];
     chosen.forEach(tryAdd);
   }

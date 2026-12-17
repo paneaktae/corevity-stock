@@ -3,6 +3,7 @@ import { Wand2, X } from 'lucide-react';
 import { localized, useLanguage } from '../i18n';
 import { autoLayout, layoutStyles, type LayoutStyle, type PlacedItem } from '../../shared/space-autolayout';
 import { equipment } from '../../shared/space-equipment';
+import type { Point } from '../../shared/space-room';
 
 const names = new Map(equipment.map((entry) => [entry.key, entry]));
 
@@ -10,6 +11,7 @@ const names = new Map(equipment.map((entry) => [entry.key, entry]));
 export function AutoLayoutDialog({
   roomW,
   roomD,
+  outline,
   clearance,
   clearanceOptions,
   existing,
@@ -18,6 +20,7 @@ export function AutoLayoutDialog({
 }: {
   roomW: number;
   roomD: number;
+  outline?: Point[];
   clearance: number;
   clearanceOptions: number[];
   /** Items already on the floor, which the plan replaces. */
@@ -34,7 +37,7 @@ export function AutoLayoutDialog({
   useEffect(() => {
     if (dialog.current && !dialog.current.open) dialog.current.showModal();
   }, []);
-  const items = useMemo(() => autoLayout({ roomW, roomD, style, clearance: gap, includeFacility: facility, maxUsed }), [roomW, roomD, style, gap, facility, maxUsed]);
+  const items = useMemo(() => autoLayout({ roomW, roomD, outline, style, clearance: gap, includeFacility: facility, maxUsed }), [roomW, roomD, outline, style, gap, facility, maxUsed]);
   const counts = [...items.reduce((map, item) => map.set(item.type, (map.get(item.type) ?? 0) + 1), new Map<string, number>())].sort((a, b) => b[1] - a[1]);
   const title = localized('Generate a floor plan', 'จัดผังอัตโนมัติ');
   return (

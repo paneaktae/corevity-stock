@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { equipment } from '../../../shared/space-equipment';
+import type { Facing } from '../../../shared/space-facing';
 
 /**
  * Simplified, recognisable models of the equipment types in the space designer.
@@ -435,20 +435,18 @@ const builders: Record<string, Builder> = {
   Other: other,
 };
 
-const normalShape = new Map(equipment.map((entry) => [entry.key, Math.sign(entry.w - entry.d)]));
-
 /**
- * The model for a placed item. The floor plan only stores width and depth, so a
- * footprint turned against the type's normal shape means the item was rotated.
+ * The model for a placed item. Models are built facing the top of the plan; the
+ * footprint (width and depth) is the turned one, so a quarter turn swaps them
+ * back before the model is built and then turns it.
  */
-export function equipmentModel(type: string, width: number, depth: number, extra: Record<string, Builder> = {}) {
+export function equipmentModel(type: string, width: number, depth: number, extra: Record<string, Builder> = {}, facing: Facing = 0) {
   const group = new THREE.Group();
   const builder = builders[type] ?? extra[type] ?? other;
-  const shape = normalShape.get(type) ?? 0;
-  const turned = shape !== 0 && Math.sign(width - depth) === -shape;
+  const quarter = facing % 180 !== 0;
   const inner = new THREE.Group();
-  builder(inner, turned ? depth : width, turned ? width : depth);
-  if (turned) inner.rotation.y = Math.PI / 2;
+  builder(inner, quarter ? depth : width, quarter ? width : depth);
+  inner.rotation.y = (-facing * Math.PI) / 180;
   group.add(inner);
   return group;
 }

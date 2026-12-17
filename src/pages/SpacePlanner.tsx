@@ -1,9 +1,14 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Box, Copy, Layers, Maximize2, Minimize2, Plus, RotateCw, Search, Trash2, Undo2, UploadCloud, Wand2 } from 'lucide-react';
+import { ArrowLeft, Box, Copy, FileDown, Layers, Maximize2, Minimize2, Plus, RotateCw, Search, Shapes, Trash2, Undo2, UploadCloud, Wand2 } from 'lucide-react';
 import { ErrorBox, Header, Loading } from '../components/ui';
 import { AutoLayoutDialog } from '../components/AutoLayoutDialog';
+import { SpacePlanExportDialog } from '../components/SpacePlanExportDialog';
+import { faceItem, facingOf, facings, turnClockwise, type Facing } from '../../shared/space-facing';
+import {
+  edgeLength, isSimplePolygon, normalizeOutline, outwardNormals, polygonArea, rectInside, roomArea, roomMask, roomOutline, shapeCorners, shapeKeys, shapeNames, type Point,
+} from '../../shared/space-room';
 import { localized, useLanguage } from '../i18n';
 import { api, ApiError, useData } from '../lib';
 import type { Product } from '../../shared/schemas';
@@ -32,6 +37,21 @@ const MAX_ROOM = spaceLayoutLimits.maxRoom;
 const LEGACY_STORAGE_KEY = 'corevity-space-layouts';
 const SAVE_DELAY_MS = 700;
 
+/** A small triangle just inside the side of an item that faces the user. */
+function frontMark(item: SpaceLayoutItem) {
+  const size = Math.max(6, Math.min(item.w, item.d) * 0.16);
+  const cx = item.x + item.w / 2;
+  const cy = item.y + item.d / 2;
+  const edge = size * 0.4;
+  switch (facingOf(item)) {
+    case 90: return `${item.x + item.w - edge},${cy} ${item.x + item.w - edge - size},${cy - size * 0.7} ${item.x + item.w - edge - size},${cy + size * 0.7}`;
+    case 180: return `${cx},${item.y + item.d - edge} ${cx - size * 0.7},${item.y + item.d - edge - size} ${cx + size * 0.7},${item.y + item.d - edge - size}`;
+    case 270: return `${item.x + edge},${cy} ${item.x + edge + size},${cy - size * 0.7} ${item.x + edge + size},${cy + size * 0.7}`;
+    default: return `${cx},${item.y + edge} ${cx - size * 0.7},${item.y + edge + size} ${cx + size * 0.7},${item.y + edge + size}`;
+  }
+}
+
+const pointsAttr = (points: Point[]) => points.map((p) => `${p.x},${p.y}`).join(' ');
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 const snap = (value: number) => Math.round(value / SNAP) * SNAP;
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
@@ -86,7 +106,7 @@ const intersects = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a
 const grow = (r: Rect, by: number): Rect => ({ x: r.x - by, y: r.y - by, w: r.w + by * 2, d: r.d + by * 2 });
 
 /** Area (cm²) of the union of rectangles inside the room, sampled on the snap grid. */
-function coveredArea(rects: Rect[], roomW: number, roomD: number) {
+function coveredArea(rects: Rect[], roomW: number, roomD: number, mask?: Uint8Array) {
   const cols = Math.ceil(roomW / SNAP);
   const rows = Math.ceil(roomD / SNAP);
   const cells = new Uint8Array(cols * rows);
@@ -98,7 +118,7 @@ function coveredArea(rects: Rect[], roomW: number, roomD: number) {
     const y1 = Math.min(rows, Math.ceil((r.y + r.d) / SNAP));
     for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
       const i = y * cols + x;
-      if (!cells[i]) { cells[i] = 1; count++; }
+      if (!cells[i] && (!mask || mask[i])) { cells[i] = 1; count++; }
     }
   }
   return count * SNAP * SNAP;
@@ -117,22 +137,23 @@ function analyse(floor: Floor, clearance: number) {
   const cramped = new Set<string>();
   const outside = new Set<string>();
   items.forEach((a, i) => {
-    if (a.x < 0 || a.y < 0 || a.x + a.w > roomW || a.y + a.d > roomD) outside.add(a.id);
+    if (floor.outline ? !rectInside(a, floor.outline) : a.x < 0 || a.y < 0 || a.x + a.w > roomW || a.y + a.d > roomD) outside.add(a.id);
     items.forEach((b, j) => {
       if (i === j) return;
       if (j > i && intersects(a, b)) { overlapping.add(a.id); overlapping.add(b.id); }
       if (clearance && intersects(grow(a, clearance), b)) { cramped.add(a.id); cramped.add(b.id); }
     });
   });
-  const roomArea = roomW * roomD;
-  const footprint = coveredArea(items, roomW, roomD);
-  const withClearance = coveredArea(items.map((item) => grow(item, clearance)), roomW, roomD);
-  const usedPercent = roomArea ? (withClearance / roomArea) * 100 : 0;
+  const area = roomArea(floor);
+  const mask = floor.outline ? roomMask(floor.outline, Math.ceil(roomW / SNAP), Math.ceil(roomD / SNAP), SNAP) : undefined;
+  const footprint = coveredArea(items, roomW, roomD, mask);
+  const withClearance = coveredArea(items.map((item) => grow(item, clearance)), roomW, roomD, mask);
+  const usedPercent = area ? (withClearance / area) * 100 : 0;
   return {
-    overlapping, cramped, outside, roomArea, footprint, withClearance,
-    footprintPercent: roomArea ? (footprint / roomArea) * 100 : 0,
+    overlapping, cramped, outside, roomArea: area, footprint, withClearance,
+    footprintPercent: area ? (footprint / area) * 100 : 0,
     usedPercent,
-    freeArea: roomArea - withClearance,
+    freeArea: area - withClearance,
     density: densityOf(usedPercent),
   };
 }
@@ -140,13 +161,14 @@ function analyse(floor: Floor, clearance: number) {
 /** Small read-only drawing of a floor for the design list. */
 function FloorThumbnail({ floor }: { floor: Floor }) {
   const pad = Math.max(floor.roomW, floor.roomD) * 0.04;
+  const corners = pointsAttr(roomOutline(floor));
   return (
     <svg className="space-thumb" viewBox={`${-pad} ${-pad} ${floor.roomW + pad * 2} ${floor.roomD + pad * 2}`} aria-hidden="true">
-      <rect className="space-floor" x={0} y={0} width={floor.roomW} height={floor.roomD} />
+      <polygon className="space-floor" points={corners} />
       {floor.items.map((item) => (
         <rect key={item.id} className={`space-thumb-item tone-${typeByKey.get(item.type)?.tone ?? 4}`} x={item.x} y={item.y} width={item.w} height={item.d} rx={Math.min(item.w, item.d) / 10} />
       ))}
-      <rect className="space-wall" x={0} y={0} width={floor.roomW} height={floor.roomD} />
+      <polygon className="space-wall" points={corners} />
     </svg>
   );
 }
@@ -227,7 +249,7 @@ export function SpaceDesignsPage() {
           <div className="space-design-grid">
             {shown.map((design) => {
               const machines = design.floors.reduce((sum, floor) => sum + floor.items.length, 0);
-              const area = design.floors.reduce((sum, floor) => sum + floor.roomW * floor.roomD, 0);
+              const area = design.floors.reduce((sum, floor) => sum + roomArea(floor), 0);
               return (
                 <article key={design.id} className="panel space-design-card">
                   <Link to={`/space-designer/${design.id}`} className="space-design-open">
@@ -239,7 +261,7 @@ export function SpaceDesignsPage() {
                         {localized(`${design.floors.length} floor(s)`, `${design.floors.length} ชั้น`)} · {localized(`${machines} machine(s)`, `${machines} เครื่อง`)} · {squareMetres(area)} {localized('m²', 'ตร.ม.')}
                       </p>
                       <ul className="space-design-floors">
-                        {design.floors.map((floor) => <li key={floor.id}>{floor.name} <small>{metres(floor.roomW)}×{metres(floor.roomD)} m</small></li>)}
+                        {design.floors.map((floor) => <li key={floor.id}>{floor.name} <small>{floor.outline ? `${squareMetres(roomArea(floor))} ${localized('m²', 'ตร.ม.')}` : `${metres(floor.roomW)}×${metres(floor.roomD)} m`}</small></li>)}
                       </ul>
                       <small className="space-muted">{localized(`Updated ${dateTime(design.updatedAt, language)} by ${design.updatedBy}`, `แก้ไขล่าสุด ${dateTime(design.updatedAt, language)} โดย ${design.updatedBy}`)}</small>
                     </div>
@@ -367,7 +389,13 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
   const [inventoryId, setInventoryId] = useState('');
   const [fullscreen, setFullscreen] = useState(false);
   const [view3d, setView3d] = useState(false);
+  const [shapeEdit, setShapeEdit] = useState(false);
+  const [draft, setDraft] = useState<Point[] | null>(null);
+  const [shapeNote, setShapeNote] = useState('');
+  const draftRef = useRef<Point[] | null>(null);
+  const vertexDrag = useRef<{ index: number; pointerId: number } | null>(null);
   const [autoOpen, setAutoOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [beforeAuto, setBeforeAuto] = useState<{ floorId: string; items: Placed[] } | null>(null);
   const [group, setGroup] = useState<EquipmentGroup | ''>('cardio');
   const [search, setSearch] = useState('');
@@ -399,7 +427,55 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
     }));
   const updateItem = (id: string, patch: Partial<Placed>) =>
     update((current) => ({ items: current.items.map((item) => item.id === id ? { ...item, ...patch } : item) }));
-  const showFloor = (id: string) => { setFloorId(id); setSelectedId(null); };
+  const showFloor = (id: string) => { setFloorId(id); setSelectedId(null); setShapeEdit(false); setDraft(null); draftRef.current = null; };
+
+  /**
+   * Sets the room corners. The room box and every machine move so the room starts at 0,0;
+   * a plain rectangle goes back to having no outline. Returns false (and says why) when the walls are not usable.
+   */
+  const applyOutline = (points: Point[]) => {
+    const box = normalizeOutline(points);
+    if (box.roomW < MIN_ROOM || box.roomD < MIN_ROOM || box.roomW > MAX_ROOM || box.roomD > MAX_ROOM || !isSimplePolygon(box.points)) {
+      setShapeNote(localized('The walls cannot cross each other, and the room must be 1–60 m.', 'ผนังต้องไม่ตัดกัน และห้องต้องกว้างยาว 1–60 ม.'));
+      return false;
+    }
+    setShapeNote('');
+    const rectangle = box.points.length === 4 && polygonArea(box.points) === box.roomW * box.roomD;
+    update((current) => ({
+      outline: rectangle ? undefined : box.points,
+      roomW: box.roomW,
+      roomD: box.roomD,
+      items: box.dx || box.dy ? current.items.map((item) => ({ ...item, x: item.x + box.dx, y: item.y + box.dy })) : current.items,
+    }));
+    return true;
+  };
+  /** New room size; a shaped room is stretched with it. */
+  const resizeRoom = (width: number, depth: number) => {
+    if (!floor.outline) { update({ roomW: width, roomD: depth }); return; }
+    applyOutline(floor.outline.map((p) => ({ x: snap((p.x * width) / floor.roomW), y: snap((p.y * depth) / floor.roomD) })));
+  };
+  const setCorner = (index: number, patch: Partial<Point>) => {
+    const points = roomOutline(floor).map((p, i) => i === index ? { ...p, ...patch } : p);
+    applyOutline(points);
+  };
+  const addCorner = (after: number) => {
+    const points = roomOutline(floor);
+    const a = points[after];
+    const b = points[(after + 1) % points.length];
+    if (points.length >= spaceLayoutLimits.maxCorners) return;
+    applyOutline([...points.slice(0, after + 1), { x: snap((a.x + b.x) / 2), y: snap((a.y + b.y) / 2) }, ...points.slice(after + 1)]);
+  };
+  const removeCorner = (index: number) => {
+    const points = roomOutline(floor);
+    if (points.length > 3) applyOutline(points.filter((_, i) => i !== index));
+  };
+  const startVertex = (event: ReactPointerEvent, index: number) => {
+    event.stopPropagation();
+    vertexDrag.current = { index, pointerId: event.pointerId };
+    draftRef.current = roomOutline(floor);
+    setDraft(draftRef.current);
+    try { svgRef.current?.setPointerCapture(event.pointerId); } catch { /* Dragging still works without capture. */ }
+  };
 
   const addFloor = (copyOf?: Floor) => {
     if (design.floors.length >= spaceLayoutLimits.maxFloors) return;
@@ -428,14 +504,15 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
   };
 
   /** Puts a new machine at the first free spot (scanning rows), or the top-left corner if the floor is full. */
-  const addItem = (type: string, label: string, w: number, d: number) => {
+  const addItem = (type: string, label: string, w: number, d: number, facing?: Facing) => {
     const id = newId();
     update((current) => {
       let spot = { x: 0, y: 0 };
       search: for (let y = 0; y + d <= current.roomD; y += SNAP) for (let x = 0; x + w <= current.roomW; x += SNAP) {
+        if (current.outline && !rectInside({ x, y, w, d }, current.outline)) continue;
         if (!current.items.some((item) => intersects({ x, y, w, d }, item))) { spot = { x, y }; break search; }
       }
-      return { items: [...current.items, { id, type, label, w, d, ...spot }] };
+      return { items: [...current.items, { id, type, label, w, d, ...spot, ...(facing === undefined ? {} : { facing }) }] };
     });
     setSelectedId(id);
   };
@@ -447,12 +524,11 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
     addItem(type.key, `${product.brand} ${product.model}`.trim().slice(0, 80), type.w, type.d);
     setInventoryId('');
   };
-  const rotate = (item: Placed) => updateItem(item.id, {
-    w: item.d, d: item.w,
-    x: clamp(item.x, 0, floor.roomW - item.d),
-    y: clamp(item.y, 0, floor.roomD - item.w),
-  });
-  const duplicate = (item: Placed) => addItem(item.type, item.label, item.w, item.d);
+  /** Faces an item a new way: only the facing, and the footprint on a quarter turn, change. */
+  const face = (id: string, facing: Facing) =>
+    update((current) => ({ items: current.items.map((item) => item.id === id ? faceItem(item, facing, current.roomW, current.roomD) : item) }));
+  const rotate = (item: Placed) => face(item.id, turnClockwise(facingOf(item)));
+  const duplicate = (item: Placed) => addItem(item.type, item.label, item.w, item.d, item.facing);
   const remove = (item: Placed) => { update((current) => ({ items: current.items.filter((entry) => entry.id !== item.id) })); setSelectedId(null); };
 
   const toSvgPoint = (event: ReactPointerEvent) => {
@@ -469,6 +545,18 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
     try { svgRef.current?.setPointerCapture(event.pointerId); } catch { /* Dragging still works without capture. */ }
   };
   const moveDrag = (event: ReactPointerEvent) => {
+    const corner = vertexDrag.current;
+    if (corner && corner.pointerId === event.pointerId && draftRef.current) {
+      // The room box stays put while a corner is dragged; it settles when the corner is let go.
+      const point = toSvgPoint(event);
+      const x = clamp(snap(point.x), 0, floor.roomW);
+      const y = clamp(snap(point.y), 0, floor.roomD);
+      if (draftRef.current[corner.index].x !== x || draftRef.current[corner.index].y !== y) {
+        draftRef.current = draftRef.current.map((p, i) => i === corner.index ? { x, y } : p);
+        setDraft(draftRef.current);
+      }
+      return;
+    }
     const active = drag.current;
     if (!active || active.pointerId !== event.pointerId) return;
     const item = floor.items.find((entry) => entry.id === active.id);
@@ -479,6 +567,14 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
     if (x !== item.x || y !== item.y) updateItem(item.id, { x, y });
   };
   const endDrag = (event: ReactPointerEvent) => {
+    if (vertexDrag.current?.pointerId === event.pointerId) {
+      const points = draftRef.current;
+      vertexDrag.current = null;
+      draftRef.current = null;
+      setDraft(null);
+      if (points && points.some((p, i) => p.x !== roomOutline(floor)[i].x || p.y !== roomOutline(floor)[i].y)) applyOutline(points);
+      return;
+    }
     if (drag.current?.pointerId === event.pointerId) drag.current = null;
   };
 
@@ -518,6 +614,8 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
   }, [floor.items]);
 
   const { roomW, roomD } = floor;
+  const corners = draft ?? roomOutline(floor);
+  const wallNormals = outwardNormals(corners);
   const longest = Math.max(roomW, roomD);
   const font = Math.max(longest / 55, 9);
   const pad = font * 3.2;
@@ -556,20 +654,52 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
               <input value={floor.name} maxLength={60} onChange={(event) => update({ name: event.target.value })} /></label>
             <div className="space-presets">
               {roomPresets.map(([w, d]) => (
-                <button key={`${w}x${d}`} type="button" className={roomW === w * 100 && roomD === d * 100 ? 'active' : ''}
-                  onClick={() => update({ roomW: w * 100, roomD: d * 100 })}>{w}×{d}</button>
+                <button key={`${w}x${d}`} type="button" className={!floor.outline && roomW === w * 100 && roomD === d * 100 ? 'active' : ''}
+                  onClick={() => { setShapeNote(''); update({ roomW: w * 100, roomD: d * 100, outline: undefined }); }}>{w}×{d}</button>
               ))}
             </div>
             <div className="space-row">
               <label className="field"><span>{localized('Width (m)', 'กว้าง (ม.)')}</span>
                 <input key={`w${floor.id}${roomW}`} type="number" min={1} max={60} step={0.1} defaultValue={roomW / 100}
-                  onBlur={(event) => update({ roomW: toCm(event.target.value, MIN_ROOM, MAX_ROOM) })}
+                  onBlur={(event) => resizeRoom(toCm(event.target.value, MIN_ROOM, MAX_ROOM), roomD)}
                   onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
               <span className="space-times">×</span>
               <label className="field"><span>{localized('Length (m)', 'ยาว (ม.)')}</span>
                 <input key={`d${floor.id}${roomD}`} type="number" min={1} max={60} step={0.1} defaultValue={roomD / 100}
-                  onBlur={(event) => update({ roomD: toCm(event.target.value, MIN_ROOM, MAX_ROOM) })}
+                  onBlur={(event) => resizeRoom(roomW, toCm(event.target.value, MIN_ROOM, MAX_ROOM))}
                   onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
+            </div>
+            <div className="space-shape">
+              <span className="space-muted">{localized('Room shape (uses the size above)', 'รูปทรงห้อง (ตามขนาดด้านบน)')}</span>
+              <div className="space-presets">
+                {shapeKeys.map((key) => (
+                  <button key={key} type="button" className={key === 'rectangle' && !floor.outline ? 'active' : ''}
+                    onClick={() => { if (key === 'rectangle') { setShapeNote(''); update({ outline: undefined }); } else applyOutline(shapeCorners(key, roomW, roomD)); }}>
+                    {language === 'th' ? shapeNames[key].th : shapeNames[key].en}
+                  </button>
+                ))}
+              </div>
+              <button type="button" className={shapeEdit ? 'primary' : ''} aria-pressed={shapeEdit} onClick={() => { setShapeEdit(!shapeEdit); setShapeNote(''); }}>
+                <Shapes size={15} />{shapeEdit ? localized('Done editing corners', 'เสร็จสิ้นการแก้มุมห้อง') : localized('Edit corners', 'แก้มุมห้องเอง')}
+              </button>
+              {shapeEdit && (
+                <div className="space-corners">
+                  <p className="space-muted">{localized('Drag a corner on the plan, tap a + on a wall to add a corner, or type exact positions (metres from the top-left).', 'ลากมุมบนผัง แตะ + บนผนังเพื่อเพิ่มมุม หรือพิมพ์ตำแหน่งเป็นเมตร (นับจากมุมบนซ้าย)')}</p>
+                  {roomOutline(floor).map((corner, index) => (
+                    <div className="space-corner-row" key={index}>
+                      <b>{index + 1}</b>
+                      <label><span>X</span><input key={`cx${index}${corner.x}`} type="number" step={0.1} defaultValue={corner.x / 100}
+                        onBlur={(event) => { const x = snap(Number(event.target.value) * 100); if (x !== corner.x && Number.isFinite(x)) setCorner(index, { x }); }}
+                        onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
+                      <label><span>Y</span><input key={`cy${index}${corner.y}`} type="number" step={0.1} defaultValue={corner.y / 100}
+                        onBlur={(event) => { const y = snap(Number(event.target.value) * 100); if (y !== corner.y && Number.isFinite(y)) setCorner(index, { y }); }}
+                        onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label>
+                      <button type="button" className="danger" aria-label={localized('Remove corner', 'ลบมุม')} disabled={roomOutline(floor).length <= 3} onClick={() => removeCorner(index)}><Trash2 size={14} /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {shapeNote && <p className="space-warning cramped">{shapeNote}</p>}
             </div>
             <div className="space-row space-floor-actions">
               <button type="button" disabled={design.floors.length >= spaceLayoutLimits.maxFloors} onClick={() => addFloor(floor)}><Copy size={15} />{localized('Copy floor', 'คัดลอกชั้น')}</button>
@@ -648,6 +778,7 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
                 {language === 'th' ? analysis.density.th : analysis.density.en} · {Math.round(analysis.usedPercent)}%
               </div>
               <button type="button" onClick={() => setAutoOpen(true)}><Wand2 size={16} /><span>{localized('Auto plan', 'จัดอัตโนมัติ')}</span></button>
+              <button type="button" onClick={() => setExportOpen(true)}><FileDown size={16} /><span>{localized('Export plan', 'ส่งออกแปลน')}</span></button>
               {beforeAuto?.floorId === floor.id && (
                 <button type="button" onClick={() => { update({ items: beforeAuto.items }); setBeforeAuto(null); setSelectedId(null); }}>
                   <Undo2 size={16} /><span>{localized('Undo auto plan', 'ย้อนกลับ')}</span>
@@ -665,10 +796,21 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
               <div className="space-meter-machines" style={{ width: `${Math.min(analysis.footprintPercent, 100)}%` }} />
               <div className="space-meter-walk" style={{ width: `${Math.min(analysis.usedPercent - analysis.footprintPercent, 100)}%` }} />
             </div>
+            {exportOpen && (
+              <SpacePlanExportDialog
+                designName={design.name}
+                customer={design.customer}
+                preparedBy={(design.updatedBy || '').split('@')[0]}
+                floors={design.floors}
+                currentFloorId={floor.id}
+                onClose={() => setExportOpen(false)}
+              />
+            )}
             {autoOpen && (
               <AutoLayoutDialog
                 roomW={roomW}
                 roomD={roomD}
+                outline={floor.outline}
                 clearance={clearance}
                 clearanceOptions={clearanceOptions}
                 existing={floor.items.length}
@@ -687,14 +829,25 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
                 <Space3D
                   roomW={roomW}
                   roomD={roomD}
+                  outline={floor.outline}
                   items={floor.items}
                   overlapping={analysis.overlapping}
+                  selectedId={selectedId}
+                  onSelect={setSelectedId}
+                  onFace={face}
                   labels={{
+                    facing: localized('Facing', 'ทิศที่หันหน้า'),
+                    north: localized('Up', 'บน'),
+                    east: localized('Right', 'ขวา'),
+                    south: localized('Down', 'ล่าง'),
+                    west: localized('Left', 'ซ้าย'),
+                    left: localized('Turn left', 'หมุนซ้าย'),
+                    right: localized('Turn right', 'หมุนขวา'),
                     angle: localized('Angle', 'มุมเฉียง'),
                     top: localized('Top', 'มุมบน'),
                     eye: localized('Eye level', 'ระดับสายตา'),
                     names: localized('Show names', 'แสดงชื่อ'),
-                    hint: localized('Drag to turn, scroll or pinch to zoom, right-drag or two fingers to move. Arrange machines in the 2D plan.', 'ลากเพื่อหมุน เลื่อนล้อหรือใช้สองนิ้วเพื่อซูม คลิกขวาลากหรือลากสองนิ้วเพื่อเลื่อน จัดวางเครื่องในผัง 2 มิติ'),
+                    hint: localized('Tap a machine to turn it. Drag to look around, scroll or pinch to zoom, right-drag or two fingers to move. Arrange positions in the 2D plan.', 'แตะที่เครื่องเพื่อหมุนทิศทาง ลากเพื่อมองรอบห้อง เลื่อนล้อหรือใช้สองนิ้วเพื่อซูม คลิกขวาลากหรือลากสองนิ้วเพื่อเลื่อน ย้ายตำแหน่งในผัง 2 มิติ'),
                     unsupported: localized('This browser cannot show 3D.', 'เบราว์เซอร์นี้แสดงภาพ 3 มิติไม่ได้'),
                   }}
                 />
@@ -703,7 +856,7 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
             <div className="space-canvas" hidden={view3d}>
               <svg
                 ref={svgRef}
-                viewBox={`${-pad} ${-pad} ${roomW + pad * 1.6} ${roomD + pad * 1.6}`}
+                viewBox={`${-pad} ${-pad} ${roomW + pad * (shapeEdit || floor.outline ? 2 : 1.6)} ${roomD + pad * (shapeEdit || floor.outline ? 2 : 1.6)}`}
                 role="img"
                 aria-label={localized('Floor plan', 'ผังพื้นที่')}
                 onPointerMove={moveDrag}
@@ -711,16 +864,16 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
                 onPointerCancel={endDrag}
                 onPointerDown={() => setSelectedId(null)}
               >
-                <rect className="space-floor" x={0} y={0} width={roomW} height={roomD} />
-                {gridLines.map(({ key, major, ...line }) => <line key={key} className={major ? 'space-grid major' : 'space-grid'} {...line} />)}
+                <polygon className="space-floor" points={pointsAttr(corners)} />
+                <g clipPath="url(#space-room-clip)">{gridLines.map(({ key, major, ...line }) => <line key={key} className={major ? 'space-grid major' : 'space-grid'} {...line} />)}</g>
                 {ticksX.map((x) => <text key={`tx${x}`} className="space-tick" x={x} y={-font * 0.8} fontSize={font} textAnchor="middle">{metres(x)}</text>)}
                 {ticksY.map((y) => <text key={`ty${y}`} className="space-tick" x={-font * 0.6} y={y + font * 0.35} fontSize={font} textAnchor="end">{metres(y)}</text>)}
-                <defs><clipPath id="space-room-clip"><rect x={0} y={0} width={roomW} height={roomD} /></clipPath></defs>
+                <defs><clipPath id="space-room-clip"><polygon points={pointsAttr(corners)} /></clipPath></defs>
                 {clearance > 0 && <g clipPath="url(#space-room-clip)">{floor.items.map((item) => (
                   <rect key={`c${item.id}`} className="space-clearance" x={item.x - clearance} y={item.y - clearance}
                     width={item.w + clearance * 2} height={item.d + clearance * 2} rx={clearance / 3} />
                 ))}</g>}
-                <rect className="space-wall" x={0} y={0} width={roomW} height={roomD} />
+                <polygon className="space-wall" points={pointsAttr(corners)} />
                 {floor.items.map((item) => {
                   const tone = typeByKey.get(item.type)?.tone ?? 4;
                   const state = analysis.overlapping.has(item.id) || analysis.outside.has(item.id) ? ' overlap' : analysis.cramped.has(item.id) ? ' cramped' : '';
@@ -731,11 +884,35 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
                     <g key={item.id} className={`space-item tone-${tone}${state}${item.id === selectedId ? ' selected' : ''}`}
                       onPointerDown={(event) => startDrag(event, item)}>
                       <rect x={item.x} y={item.y} width={item.w} height={item.d} rx={Math.min(item.w, item.d) / 12} />
+                      <polygon className="space-item-front" points={frontMark(item)} />
                       <text x={item.x + item.w / 2} y={item.y + item.d / 2} fontSize={size} textAnchor="middle">{text}</text>
                       <text className="space-item-size" x={item.x + item.w / 2} y={item.y + item.d / 2 + size * 1.2} fontSize={size * 0.8} textAnchor="middle">{metres(item.w)}×{metres(item.d)}</text>
                     </g>
                   );
                 })}
+                {shapeEdit && corners.map((a, index) => {
+                  const b = corners[(index + 1) % corners.length];
+                  const length = edgeLength(a, b);
+                  const normal = wallNormals[index];
+                  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+                  return (
+                    <g key={`wall${index}`}>
+                      {length > font * 4 && <text className="space-wall-length" x={mid.x + normal.x * font * 1.6} y={mid.y + normal.y * font * 1.6 + font * 0.35} fontSize={font * 0.85} textAnchor="middle">{metres(length)} m</text>}
+                      {!draft && corners.length < spaceLayoutLimits.maxCorners && length > font * 3 && (
+                        <g className="space-vertex-add" onPointerDown={(event) => { event.stopPropagation(); addCorner(index); }}>
+                          <circle cx={mid.x} cy={mid.y} r={font * 0.62} />
+                          <path d={`M${mid.x - font * 0.3} ${mid.y}h${font * 0.6}M${mid.x} ${mid.y - font * 0.3}v${font * 0.6}`} />
+                        </g>
+                      )}
+                    </g>
+                  );
+                })}
+                {shapeEdit && corners.map((corner, index) => (
+                  <g key={`corner${index}`} className="space-vertex" onPointerDown={(event) => startVertex(event, index)}>
+                    <circle cx={corner.x} cy={corner.y} r={font * 0.75} />
+                    <text x={corner.x} y={corner.y + font * 0.3} fontSize={font * 0.8} textAnchor="middle">{index + 1}</text>
+                  </g>
+                ))}
               </svg>
             </div>
             <div className="space-legend" hidden={view3d}>
@@ -784,6 +961,13 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
                   </div>
                   <div className="space-row">
                     <button type="button" onClick={() => rotate(selected)}><RotateCw size={16} />{localized('Rotate', 'หมุน')}</button>
+                    <span className="space-compass" role="group" aria-label={localized('Facing', 'ทิศที่หันหน้า')}>
+                      {facings.map((facing) => (
+                        <button key={facing} type="button" className={facingOf(selected) === facing ? 'active' : ''} aria-pressed={facingOf(selected) === facing}
+                          title={[localized('Faces up', 'หันขึ้นบน'), localized('Faces right', 'หันขวา'), localized('Faces down', 'หันลงล่าง'), localized('Faces left', 'หันซ้าย')][facing / 90]}
+                          onClick={() => face(selected.id, facing)}>{['↑', '→', '↓', '←'][facing / 90]}</button>
+                      ))}
+                    </span>
                     <button type="button" onClick={() => duplicate(selected)}><Copy size={16} />{localized('Duplicate', 'ทำซ้ำ')}</button>
                     <button type="button" className="danger" onClick={() => remove(selected)}><Trash2 size={16} />{localized('Remove', 'ลบ')}</button>
                   </div>

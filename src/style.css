@@ -4411,8 +4411,9 @@ html[data-theme='dark'] .notification-mention { background: #3d3218; color: #f3c
 .space-stage.is-fullscreen { margin: 0; border-radius: 0; height: 100vh; display: flex; flex-direction: column; background: var(--surface); }
 .space-stage.is-fullscreen .space-canvas { flex: 1; min-height: 0; }
 .space-stage.is-fullscreen .space-canvas svg { height: 100%; max-height: none; }
-.space-stage-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
-.space-stage-head > div:first-child { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.space-stage-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
+.space-stage.panel, .space-stage { min-width: 0; }
+.space-stage-head > div:first-child { flex: 1 1 170px; min-width: 0; display: flex; flex-direction: column; }
 .space-stage-head > div:first-child strong { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .space-stage-head > div:first-child span { color: var(--muted-text); font-size: 12px; }
 .space-stage-head button { min-height: 38px; }
@@ -4727,3 +4728,36 @@ html[data-theme='dark'] .warranty-table th { color: #ffd8ae; }
 .auto-layout-preview li { display: flex; justify-content: space-between; gap: 8px; }
 .auto-layout-preview em { font-style: normal; font-weight: 700; }
 .auto-layout-dialog footer button { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Facing of an item: arrow on the plan, compass buttons and the 3D rotate bar. */
+.space-item-front { fill: rgba(255, 255, 255, 0.85); stroke: rgba(20, 30, 50, 0.45); stroke-width: 0.6; pointer-events: none; }
+.space-compass, .space3d-compass, .space3d-turn { display: inline-flex; gap: 4px; }
+.space-compass button.active, .space3d-compass button.active { background: #2f6fed; border-color: #2f6fed; color: #fff; }
+.space3d-selected { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border: 1px solid #c9d8fb; border-radius: 10px; background: #f1f6ff; }
+.space3d-selected strong { margin-right: auto; font-size: 13px; }
+.space3d-selected button { min-width: 36px; min-height: 36px; padding: 2px 8px; font-size: 16px; line-height: 1.1; }
+.space3d-compass button { display: inline-flex; flex-direction: column; align-items: center; min-width: 44px; }
+.space3d-compass small { font-size: 10px; font-weight: 600; }
+html[data-theme='dark'] .space3d-selected { border-color: #34518f; background: #18223a; }
+
+/* Room shapes: corner handles, wall lengths and the corner list. */
+.space-vertex { cursor: grab; }
+.space-vertex circle { fill: #fff; stroke: #2f6fed; stroke-width: 2.2; }
+.space-vertex text { fill: #2f6fed; font-weight: 700; pointer-events: none; }
+.space-vertex-add { cursor: copy; }
+.space-vertex-add circle { fill: #eef4ff; stroke: #8fb0f5; stroke-width: 1.4; }
+.space-vertex-add path { fill: none; stroke: #2f6fed; stroke-width: 1.8; }
+.space-wall-length { fill: #4a5568; font-weight: 600; pointer-events: none; }
+.space-shape { display: grid; gap: 8px; margin-top: 4px; }
+.space-corners { display: grid; gap: 6px; max-height: 260px; overflow-y: auto; }
+.space-corner-row { display: grid; grid-template-columns: 22px 1fr 1fr 32px; align-items: end; gap: 6px; }
+.space-corner-row label { display: grid; gap: 2px; font-size: 11px; }
+.space-corner-row input { width: 100%; min-width: 0; }
+.space-shape > button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+
+/* Export floor plan popup. */
+.space-export-options { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 16px; }
+.space-export-options .field { min-width: 170px; }
+.space-export-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.space-export-actions button { display: inline-flex; align-items: center; gap: 6px; }
+.space-export-preview { flex: 1; width: 100%; min-height: 0; border: 1px solid var(--border); border-radius: 10px; background: #e5e7eb; }

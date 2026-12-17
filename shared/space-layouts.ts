@@ -1,7 +1,8 @@
 import { z } from 'zod';
+import { isSimplePolygon, normalizeOutline } from './space-room';
 
 /** Lengths are whole centimetres. */
-export const spaceLayoutLimits = { minRoom: 100, maxRoom: 6000, minItem: 10, maxItem: 2000, maxClearance: 200, maxItems: 300, maxFloors: 20 } as const;
+export const spaceLayoutLimits = { minRoom: 100, maxRoom: 6000, minItem: 10, maxItem: 2000, maxClearance: 200, maxItems: 300, maxFloors: 20, maxCorners: 40 } as const;
 
 const cm = (min: number, max: number) => z.number().int().min(min).max(max);
 
@@ -13,15 +14,29 @@ export const spaceLayoutItem = z.object({
   y: cm(0, spaceLayoutLimits.maxRoom),
   w: cm(spaceLayoutLimits.minItem, spaceLayoutLimits.maxItem),
   d: cm(spaceLayoutLimits.minItem, spaceLayoutLimits.maxItem),
+  /** Direction the front faces, degrees clockwise from the top of the plan. Older layouts have none. */
+  facing: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),
 }).strict();
 
+const spaceCorner = z.object({ x: cm(0, spaceLayoutLimits.maxRoom), y: cm(0, spaceLayoutLimits.maxRoom) }).strict();
+
+/** roomW and roomD are always the bounding box; an outline, when there is one, fills it from 0,0. */
 export const spaceFloor = z.object({
   id: z.string().min(1).max(64),
   name: z.string().trim().min(1, 'Floor name is required').max(60),
   roomW: cm(spaceLayoutLimits.minRoom, spaceLayoutLimits.maxRoom),
   roomD: cm(spaceLayoutLimits.minRoom, spaceLayoutLimits.maxRoom),
+  /** Corners of a room that is not a rectangle, in order around the walls. */
+  outline: z.array(spaceCorner).min(3).max(spaceLayoutLimits.maxCorners).optional(),
   items: z.array(spaceLayoutItem).max(spaceLayoutLimits.maxItems).default([]),
-}).strict();
+}).strict().superRefine((floor, context) => {
+  if (!floor.outline) return;
+  const box = normalizeOutline(floor.outline);
+  if (box.dx !== 0 || box.dy !== 0 || box.roomW !== floor.roomW || box.roomD !== floor.roomD)
+    context.addIssue({ code: 'custom', path: ['outline'], message: 'The room outline must fill the room size.' });
+  else if (!isSimplePolygon(floor.outline))
+    context.addIssue({ code: 'custom', path: ['outline'], message: 'The room walls must not cross each other.' });
+});
 
 export const spaceLayoutInput = z.object({
   name: z.string().trim().min(1, 'Name is required').max(80),
