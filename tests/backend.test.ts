@@ -2551,6 +2551,41 @@ describe('invoice workflow', () => {
     expect((await addDeposit({ amount: 1 })).status).toBe(409);
   });
 
+  it('corrects and removes deposits while keeping the total in step', async () => {
+    const buyer = await customer();
+    const item = await product('Invoice Deposit Edit');
+    const invoice = await invoiceFor((await quoteFor(buyer.id, [item.id])).id);
+    await setStatus(invoice.id, 'ISSUED');
+    const first = await json<Invoice>(
+      await request(`/invoices/${invoice.id}/status`, 'POST', { status: 'DEPOSIT_COMPLETE', depositAmount: 100 }),
+    );
+    const added = await json<Invoice>(await request(`/invoices/${invoice.id}/deposits`, 'POST', { amount: 250 }));
+    const [one, two] = [first.deposits[0], added.deposits.find((d) => d.id !== first.deposits[0].id)!];
+    const url = (deposit: { id: string }) => `/invoices/${invoice.id}/deposits/${deposit.id}`;
+    const total = async () => (await json<Invoice>(await request(`/invoices/${invoice.id}`))).depositAmount;
+    expect(await total()).toBe(350);
+
+    const edited = await json<Invoice>(await request(url(two), 'PATCH', { amount: 300, note: 'fixed' }));
+    expect(edited.depositAmount).toBe(400);
+    expect(edited.deposits.find((d) => d.id === two.id)).toMatchObject({ amount: 300, note: 'fixed' });
+    // A date or note change leaves the total alone.
+    expect((await json<Invoice>(await request(url(two), 'PATCH', { receivedDate: '2026-12-01' }))).depositAmount).toBe(400);
+    expect((await request(url(two), 'PATCH', { amount: edited.netPayable })).status).toBe(422);
+    expect((await request(url(two), 'PATCH', { amount: 0 })).status).toBe(422);
+    expect((await request(`/invoices/${invoice.id}/deposits/missing`, 'PATCH', { amount: 5 })).status).toBe(404);
+    // Two identical edits racing change the total once (the loser is a no-op or a conflict).
+    const racing = await Promise.all([request(url(one), 'PATCH', { amount: 120 }), request(url(one), 'PATCH', { amount: 120 })]);
+    for (const r of racing) expect([200, 409]).toContain(r.status);
+    expect(await total()).toBe(420);
+
+    expect((await json<Invoice>(await request(url(one), 'DELETE'))).depositAmount).toBe(300);
+    expect((await request(url(two), 'DELETE')).status).toBe(409); // the last one stays
+    const saved = await json<Invoice>(await request(`/invoices/${invoice.id}`));
+    expect(saved.deposits.map((d) => d.amount)).toEqual([300]);
+    expect((await setStatus(invoice.id, 'PAYMENT_COMPLETE')).status).toBe(200);
+    expect((await request(url(two), 'PATCH', { amount: 10 })).status).toBe(409);
+  });
+
   it('edits a draft invoice but never adds products and caps the deposit', async () => {
     const buyer = await customer();
     const first = await product('Invoice Edit A');

@@ -15,6 +15,7 @@ export function DepositDialog({
   netPayable,
   initialAmount,
   received = 0,
+  edit,
   today = '',
   customer,
   products,
@@ -26,6 +27,8 @@ export function DepositDialog({
   initialAmount: number;
   /** Deposits already recorded; makes this an additional installment. */
   received?: number;
+  /** Correcting a recorded deposit; `received` then counts only the other deposits. */
+  edit?: { amount: number; receivedDate: string; note: string };
   /** Default date received (YYYY-MM-DD). */
   today?: string;
   customer: string;
@@ -34,10 +37,10 @@ export function DepositDialog({
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const additional = received > 0;
-  const [text, setText] = useState(!additional && initialAmount > 0 ? String(initialAmount) : '');
-  const [receivedDate, setReceivedDate] = useState(today);
-  const [note, setNote] = useState('');
+  const additional = received > 0 || !!edit;
+  const [text, setText] = useState(edit ? String(edit.amount) : !additional && initialAmount > 0 ? String(initialAmount) : '');
+  const [receivedDate, setReceivedDate] = useState(edit?.receivedDate ?? today);
+  const [note, setNote] = useState(edit?.note ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -64,12 +67,12 @@ export function DepositDialog({
     <dialog ref={dialog} className="bank-account-dialog deposit-dialog" aria-labelledby="deposit-dialog-title" onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }}>
       <form onSubmit={(e) => void submit(e)}>
         <header>
-          <h3 id="deposit-dialog-title">{additional ? t('Add a deposit') : t('Record the deposit')}</h3>
+          <h3 id="deposit-dialog-title">{edit ? t('Edit deposit') : additional ? t('Add a deposit') : t('Record the deposit')}</h3>
           <button type="button" aria-label={t('Close')} disabled={busy} onClick={onClose}><X size={18} /></button>
         </header>
         {error && <ErrorBox message={error} />}
         <div className="deposit-line"><span>{t('Net payable')}</span><strong>{money(netPayable)}</strong></div>
-        {additional && <div className="deposit-line"><span>{t('Deposits received so far')}</span><strong>{money(received)}</strong></div>}
+        {received > 0 && <div className="deposit-line"><span>{edit ? t('Other deposits') : t('Deposits received so far')}</span><strong>{money(received)}</strong></div>}
         <Field label={`${t('Deposit received')} (${currency})`}>
           <input autoFocus required type="number" inputMode="decimal" min="0.01" step="0.01" max={outstanding} value={text} onChange={(e) => setText(e.target.value)} />
         </Field>

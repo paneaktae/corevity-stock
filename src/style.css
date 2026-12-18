@@ -4767,3 +4767,6 @@ html[data-theme='dark'] .space3d-selected { border-color: #34518f; background: #
 .invoice-deposits > div > strong { font-variant-numeric: tabular-nums; }
 .invoice-deposits small { color: var(--muted-text); }
 .invoice-deposits-total { justify-content: space-between; font-weight: 600; border-bottom: 0 !important; }
+
+.deposit-row-actions { display: inline-flex; gap: 4px; margin-left: auto; }
+.deposit-row-actions button { padding: 4px 6px; min-height: 0; }

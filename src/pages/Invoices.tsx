@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, FileText, Paperclip, Plus, Search, Trash2, Truck, Upload } from 'lucide-react';
+import { ArrowLeft, FileText, Paperclip, Pencil, Plus, Search, Trash2, Truck, Upload } from 'lucide-react';
 import { deliverableInvoiceStatuses } from '../../shared/delivery-notes';
 import {
   invoiceAttachmentLimit,
@@ -305,6 +305,7 @@ export function InvoicePage() {
   const [actionError, setActionError] = useState('');
   const [busy, setBusy] = useState(false);
   const [askDeposit, setAskDeposit] = useState(false);
+  const [editDeposit, setEditDeposit] = useState<Invoice['deposits'][number] | null>(null);
   const [showPdf, setShowPdf] = useState(false);
   const [pdfAssets, setPdfAssets] = useState<Record<string, string>>({});
   const [assetsBusy, setAssetsBusy] = useState(false);
@@ -352,13 +353,22 @@ export function InvoicePage() {
   async function recordDeposit({ amount, receivedDate, note }: DepositInput) {
     try {
       // The first deposit moves the invoice to deposit complete; later ones are added as installments.
-      if (current.status === 'DEPOSIT_COMPLETE') await api(`/invoices/${current.id}/deposits`, { method: 'POST', body: JSON.stringify({ amount, receivedDate, note }) });
+      if (editDeposit) await api(`/invoices/${current.id}/deposits/${editDeposit.id}`, { method: 'PATCH', body: JSON.stringify({ amount, receivedDate, note }) });
+      else if (current.status === 'DEPOSIT_COMPLETE') await api(`/invoices/${current.id}/deposits`, { method: 'POST', body: JSON.stringify({ amount, receivedDate, note }) });
       else await api(`/invoices/${current.id}/status`, { method: 'POST', body: JSON.stringify({ status: 'DEPOSIT_COMPLETE', depositAmount: amount }) });
     } catch (e) {
       throw new Error(localizeStockError((e as Error).message), { cause: e });
     }
     setAskDeposit(false);
+    setEditDeposit(null);
     reload();
+  }
+  async function removeDeposit(deposit: Invoice['deposits'][number]) {
+    if (!window.confirm(`${t('Remove this deposit?')}\n\n${date(deposit.receivedDate)} · ${formatCurrency(deposit.amount, current.currency)}`)) return;
+    setBusy(true); setActionError('');
+    try { await api(`/invoices/${current.id}/deposits/${deposit.id}`, { method: 'DELETE' }); reload(); }
+    catch (e) { setActionError((e as Error).message); }
+    finally { setBusy(false); }
   }
   async function remove() {
     const message = current.status === 'DEPOSIT_COMPLETE'
@@ -402,7 +412,11 @@ export function InvoicePage() {
         <div className="section-heading"><h3>{t('Deposits received')}</h3>
           {invoice.status === 'DEPOSIT_COMPLETE' && balance > 0 && <button type="button" disabled={busy} onClick={() => { setActionError(''); setAskDeposit(true); }}><Plus size={16} />{t('Add a deposit')}</button>}
         </div>
-        {invoice.deposits.map((deposit) => <div key={deposit.id}><span>{date(deposit.receivedDate)}</span><strong>{formatCurrency(deposit.amount, invoice.currency)}</strong><small>{[deposit.note, deposit.createdBy].filter(Boolean).join(' · ')}</small></div>)}
+        {invoice.deposits.map((deposit) => <div key={deposit.id}><span>{date(deposit.receivedDate)}</span><strong>{formatCurrency(deposit.amount, invoice.currency)}</strong><small>{[deposit.note, deposit.createdBy].filter(Boolean).join(' · ')}</small>
+          {invoice.status === 'DEPOSIT_COMPLETE' && <span className="deposit-row-actions">
+            <button type="button" aria-label={t('Edit deposit')} title={t('Edit deposit')} disabled={busy} onClick={() => { setActionError(''); setEditDeposit(deposit); }}><Pencil size={14} /></button>
+            {invoice.deposits.length > 1 && <button type="button" className="danger" aria-label={t('Remove this deposit?')} title={t('Remove this deposit?')} disabled={busy} onClick={() => void removeDeposit(deposit)}><Trash2 size={14} /></button>}
+          </span>}</div>)}
         <div className="invoice-deposits-total"><span>{t('Total deposits')}</span><strong>{formatCurrency(invoice.depositAmount, invoice.currency)}</strong></div>
       </div>}
       <PaymentInfo company={invoice.company} terms={{ thai: invoice.paymentTerms, english: invoice.paymentTermsEn }} />
@@ -416,16 +430,17 @@ export function InvoicePage() {
       </div>
       <div className="quotation-history"><h3>{t('Status history')}</h3>{invoice.history.map((entry) => <div key={entry.id}><span>{date(entry.createdAt)}</span><strong>{entry.fromStatus ? t(entry.fromStatus) : t('Created')} → {t(entry.toStatus)}</strong><small>{entry.changedBy}</small></div>)}</div>
     </div>
-    {askDeposit && <DepositDialog
+    {(askDeposit || editDeposit) && <DepositDialog
       currency={invoice.currency}
       netPayable={invoice.netPayable}
       initialAmount={invoice.depositAmount}
-      received={invoice.status === 'DEPOSIT_COMPLETE' ? invoice.depositAmount : 0}
+      received={invoice.status === 'DEPOSIT_COMPLETE' ? invoice.depositAmount - (editDeposit?.amount ?? 0) : 0}
+      edit={editDeposit ?? undefined}
       today={new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' })}
       customer={customerName(invoice)}
       products={invoice.items.filter((item) => item.productId).map((item) => `${item.sku} ${quotationItemTitle(item.productName, item.specification)}`)}
       onConfirm={recordDeposit}
-      onClose={() => setAskDeposit(false)}
+      onClose={() => { setAskDeposit(false); setEditDeposit(null); }}
     />}
     {showPdf && <PreviewDialog onClose={()=>setShowPdf(false)}>{assetsBusy ? <Loading /> : <Suspense fallback={<Loading />}><Pdf quote={printable(invoice)} assets={pdfAssets} options={invoicePrintOptions(invoice)} downloadLabel="Download HTML invoice" /></Suspense>}</PreviewDialog>}
     </div>

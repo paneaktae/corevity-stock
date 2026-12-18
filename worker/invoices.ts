@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import type { AppEnv } from './auth';
@@ -1026,6 +1026,93 @@ invoiceRoutes.post('/:id/deposits', async (c) => {
     fail(409, 'The invoice changed. Refresh and try again.');
   return c.json((await getInvoice(database, invoiceId)).invoice);
 });
+
+/**
+ * Corrects or removes one recorded deposit while the invoice is deposit complete.
+ * Statement 1 moves the invoice's running total; statements 2 and 3 only run if it did
+ * (the total then equals the installments plus the change), so a lost race or a failed
+ * cap check leaves everything untouched. The last remaining deposit cannot be removed:
+ * the invoice would stay "deposit received" with nothing received.
+ */
+async function changeDeposit(
+  c: Context<AppEnv, '/:id/deposits/:depositId'>,
+  change: { amount?: number; receivedDate?: string; note?: string } | null,
+) {
+  const database = c.env.DB;
+  const invoiceId = c.req.param('id') ?? '';
+  const depositId = c.req.param('depositId') ?? '';
+  const { row } = await getInvoice(database, invoiceId);
+  if (row.status !== 'DEPOSIT_COMPLETE')
+    fail(409, 'Deposits can only be changed while the invoice is deposit complete.');
+  const deposit = await database
+    .prepare('SELECT amount_minor,received_date,note FROM invoice_deposits WHERE id=? AND invoice_id=?')
+    .bind(depositId, invoiceId)
+    .first<{ amount_minor: number; received_date: string; note: string }>();
+  if (!deposit) fail(404, 'Deposit not found.');
+  const count = await database
+    .prepare('SELECT COUNT(*) AS n FROM invoice_deposits WHERE invoice_id=?')
+    .bind(invoiceId)
+    .first<{ n: number }>();
+  const netMinor = row.grand_total_minor - (row.wht_minor ?? 0);
+  const oldMinor = deposit.amount_minor;
+  const newMinor = change ? (change.amount !== undefined ? toMinor(change.amount) : oldMinor) : 0;
+  const delta = change ? newMinor - oldMinor : -oldMinor;
+  if (!change && (count?.n ?? 0) <= 1)
+    fail(409, 'Keep at least one deposit. Edit its amount, or cancel the invoice.');
+  if (row.deposit_minor + delta > netMinor)
+    fail(422, 'Total deposits cannot be more than the net payable.');
+  const email = authEmail(c);
+  const now = timestamp();
+  const status = "status='DEPOSIT_COMPLETE'";
+  // True only after statement 1 has applied this change to the running total.
+  const moved =
+    '(SELECT deposit_minor FROM invoices WHERE id=?)=(SELECT COALESCE(SUM(amount_minor),0) FROM invoice_deposits WHERE invoice_id=?)+?';
+  const movedArgs = [invoiceId, invoiceId, delta] as const;
+  const description = change
+    ? `Invoice ${row.invoice_number}: deposit ${fromMinor(oldMinor)} changed to ${fromMinor(newMinor)}`
+    : `Invoice ${row.invoice_number}: deposit ${fromMinor(oldMinor)} removed`;
+  const results = await database.batch([
+    database
+      .prepare(
+        `UPDATE invoices SET deposit_minor=deposit_minor+?,updated_at=? WHERE id=? AND ${status} AND deposit_minor+?<=grand_total_minor-COALESCE(wht_minor,0) AND EXISTS(SELECT 1 FROM invoice_deposits WHERE id=? AND invoice_id=? AND amount_minor=?)${change ? '' : ' AND (SELECT COUNT(*) FROM invoice_deposits WHERE invoice_id=?)>1'}`,
+      )
+      .bind(delta, now, invoiceId, delta, depositId, invoiceId, oldMinor, ...(change ? [] : [invoiceId])),
+    database
+      .prepare(
+        `INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) SELECT ?,?,?,?,?,?,? WHERE ${moved}`,
+      )
+      .bind(id(), 'invoice', invoiceId, change ? 'deposit_changed' : 'deposit_removed', description, email, now, ...movedArgs),
+    change
+      ? database
+          .prepare(
+            `UPDATE invoice_deposits SET amount_minor=?,received_date=?,note=? WHERE id=? AND invoice_id=? AND amount_minor=? AND ${moved} AND EXISTS(SELECT 1 FROM invoices WHERE id=? AND ${status})`,
+          )
+          .bind(
+            newMinor,
+            change.receivedDate ?? deposit.received_date,
+            change.note ?? deposit.note,
+            depositId,
+            invoiceId,
+            oldMinor,
+            ...movedArgs,
+            invoiceId,
+          )
+      : database
+          .prepare(
+            `DELETE FROM invoice_deposits WHERE id=? AND invoice_id=? AND amount_minor=? AND ${moved} AND EXISTS(SELECT 1 FROM invoices WHERE id=? AND ${status})`,
+          )
+          .bind(depositId, invoiceId, oldMinor, ...movedArgs, invoiceId),
+  ]);
+  if (!results[0]?.meta.changes || !results[2]?.meta.changes)
+    fail(409, 'The invoice changed. Refresh and try again.');
+  return c.json((await getInvoice(database, invoiceId)).invoice);
+}
+invoiceRoutes.patch('/:id/deposits/:depositId', async (c) => {
+  const parsed = invoiceDepositInput.partial().safeParse(await c.req.json());
+  if (!parsed.success) fail(422, 'Enter a deposit amount above zero and a valid date.');
+  return changeDeposit(c, parsed.data);
+});
+invoiceRoutes.delete('/:id/deposits/:depositId', (c) => changeDeposit(c, null));
 
 /**
  * Deletes an invoice. A deposit-complete invoice releases its reservations in
