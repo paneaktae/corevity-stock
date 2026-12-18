@@ -4,11 +4,18 @@ import { t } from '../i18n';
 import { ErrorBox, Field } from './ui';
 import { fromMinor, toMinor } from '../../shared/quotation-money';
 
-/** Asks how much was received before an invoice is marked "deposit complete". */
+export type DepositInput = { amount: number; receivedDate: string; note: string };
+
+/**
+ * Asks how much was received. The first deposit marks the invoice "deposit complete";
+ * when `received` is above zero it adds a further installment, with its date and a note.
+ */
 export function DepositDialog({
   currency,
   netPayable,
   initialAmount,
+  received = 0,
+  today = '',
   customer,
   products,
   onConfirm,
@@ -17,21 +24,29 @@ export function DepositDialog({
   currency: string;
   netPayable: number;
   initialAmount: number;
+  /** Deposits already recorded; makes this an additional installment. */
+  received?: number;
+  /** Default date received (YYYY-MM-DD). */
+  today?: string;
   customer: string;
   products: string[];
-  onConfirm: (amount: number) => Promise<void>;
+  onConfirm: (input: DepositInput) => Promise<void>;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [text, setText] = useState(initialAmount > 0 ? String(initialAmount) : '');
+  const additional = received > 0;
+  const [text, setText] = useState(!additional && initialAmount > 0 ? String(initialAmount) : '');
+  const [receivedDate, setReceivedDate] = useState(today);
+  const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     if (dialog.current && !dialog.current.open) dialog.current.showModal();
   }, []);
   const amount = Number(text);
-  const valid = Number.isFinite(amount) && amount > 0 && amount <= netPayable;
-  const remaining = fromMinor(Math.max(0, toMinor(netPayable) - (valid ? toMinor(amount) : 0)));
+  const outstanding = fromMinor(Math.max(0, toMinor(netPayable) - toMinor(received)));
+  const valid = Number.isFinite(amount) && amount > 0 && toMinor(amount) <= toMinor(outstanding) && (!additional || !!receivedDate);
+  const remaining = fromMinor(Math.max(0, toMinor(outstanding) - (valid ? toMinor(amount) : 0)));
   const money = (value: number) => new Intl.NumberFormat('th-TH', { style: 'currency', currency }).format(value);
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -39,7 +54,7 @@ export function DepositDialog({
     setBusy(true);
     setError('');
     try {
-      await onConfirm(amount);
+      await onConfirm({ amount, receivedDate, note: note.trim() });
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
@@ -49,15 +64,20 @@ export function DepositDialog({
     <dialog ref={dialog} className="bank-account-dialog deposit-dialog" aria-labelledby="deposit-dialog-title" onCancel={(e) => { e.preventDefault(); if (!busy) onClose(); }}>
       <form onSubmit={(e) => void submit(e)}>
         <header>
-          <h3 id="deposit-dialog-title">{t('Record the deposit')}</h3>
+          <h3 id="deposit-dialog-title">{additional ? t('Add a deposit') : t('Record the deposit')}</h3>
           <button type="button" aria-label={t('Close')} disabled={busy} onClick={onClose}><X size={18} /></button>
         </header>
         {error && <ErrorBox message={error} />}
         <div className="deposit-line"><span>{t('Net payable')}</span><strong>{money(netPayable)}</strong></div>
+        {additional && <div className="deposit-line"><span>{t('Deposits received so far')}</span><strong>{money(received)}</strong></div>}
         <Field label={`${t('Deposit received')} (${currency})`}>
-          <input autoFocus required type="number" inputMode="decimal" min="0.01" step="0.01" max={netPayable} value={text} onChange={(e) => setText(e.target.value)} />
+          <input autoFocus required type="number" inputMode="decimal" min="0.01" step="0.01" max={outstanding} value={text} onChange={(e) => setText(e.target.value)} />
         </Field>
-        {text !== '' && !valid && <p className="warning">{t('Enter an amount above zero and not more than the net payable.')}</p>}
+        {additional && <>
+          <Field label={t('Date received')}><input required type="date" value={receivedDate} onChange={(e) => setReceivedDate(e.target.value)} /></Field>
+          <Field label={t('Note')}><input maxLength={500} placeholder={t('e.g. installment 2, bank transfer')} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+        </>}
+        {text !== '' && !valid && <p className="warning">{additional ? t('Enter an amount above zero and not more than the balance due.') : t('Enter an amount above zero and not more than the net payable.')}</p>}
         <div className="deposit-line deposit-remaining"><span>{t('Balance due')}</span><strong>{money(remaining)}</strong></div>
         {products.length > 0 && (
           <div className="deposit-products">
@@ -67,7 +87,7 @@ export function DepositDialog({
         )}
         <footer>
           <button type="button" disabled={busy} onClick={onClose}>{t('Cancel')}</button>
-          <button type="submit" className="primary" disabled={busy || !valid}>{busy ? t('Saving…') : t('Confirm deposit')}</button>
+          <button type="submit" className="primary" disabled={busy || !valid}>{busy ? t('Saving…') : (additional ? t('Save deposit') : t('Confirm deposit'))}</button>
         </footer>
       </form>
     </dialog>

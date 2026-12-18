@@ -2522,6 +2522,35 @@ describe('invoice workflow', () => {
     expect((await stock(item.id))?.status).toBe('RESERVED');
   });
 
+  it('records deposits in installments and never past the net payable', async () => {
+    const buyer = await customer();
+    const item = await product('Invoice Installments');
+    const invoice = await invoiceFor((await quoteFor(buyer.id, [item.id])).id);
+    const addDeposit = (body: object) => request(`/invoices/${invoice.id}/deposits`, 'POST', body);
+    expect((await addDeposit({ amount: 100 })).status).toBe(409); // not deposit complete yet
+    await setStatus(invoice.id, 'ISSUED');
+    expect((await addDeposit({ amount: 100 })).status).toBe(409);
+    const first = await request(`/invoices/${invoice.id}/status`, 'POST', { status: 'DEPOSIT_COMPLETE', depositAmount: 100 });
+    expect((await json<Invoice>(first)).deposits.map((d) => d.amount)).toEqual([100]);
+    const second = await json<Invoice>(await addDeposit({ amount: 250.5, receivedDate: '2026-12-20', note: 'installment 2' }));
+    expect(second.depositAmount).toBe(350.5);
+    expect(second.deposits.map((d) => [d.amount, d.receivedDate, d.note])).toEqual(
+      expect.arrayContaining([[100, expect.any(String), ''], [250.5, '2026-12-20', 'installment 2']]),
+    );
+    expect(second.status).toBe('DEPOSIT_COMPLETE');
+    expect((await addDeposit({ amount: 0 })).status).toBe(422);
+    expect((await addDeposit({ amount: second.netPayable })).status).toBe(422);
+    // Two racing deposits that together overshoot: only one fits.
+    const room = second.netPayable - second.depositAmount;
+    const racing = await Promise.all([addDeposit({ amount: room }), addDeposit({ amount: room })]);
+    expect(racing.filter((r) => r.status === 200)).toHaveLength(1);
+    const saved = await json<Invoice>(await request(`/invoices/${invoice.id}`));
+    expect(saved.depositAmount).toBe(saved.netPayable);
+    expect(saved.deposits.reduce((sum, d) => sum + Math.round(d.amount * 100), 0)).toBe(Math.round(saved.netPayable * 100));
+    expect((await setStatus(invoice.id, 'PAYMENT_COMPLETE')).status).toBe(200);
+    expect((await addDeposit({ amount: 1 })).status).toBe(409);
+  });
+
   it('edits a draft invoice but never adds products and caps the deposit', async () => {
     const buyer = await customer();
     const first = await product('Invoice Edit A');

@@ -79,6 +79,21 @@ export type InvoiceAttachment = {
   createdBy: string;
   createdAt: string;
 };
+/** One deposit installment received on an invoice. */
+export type InvoiceDeposit = {
+  id: string;
+  amount: number;
+  /** YYYY-MM-DD the money arrived. */
+  receivedDate: string;
+  note: string;
+  createdBy: string;
+  createdAt: string;
+};
+export const invoiceDepositInput = z.object({
+  amount: z.number().finite().positive().max(1_000_000_000),
+  receivedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  note: z.string().trim().max(500).default(''),
+});
 export type InvoiceItem = {
   id: string;
   productId: string | null;
@@ -125,7 +140,9 @@ export type Invoice = {
   vatAmount: number;
   grandTotal: number;
   beforeTax: number;
+  /** Total received so far: the sum of {@link deposits}. */
   depositAmount: number;
+  deposits: InvoiceDeposit[];
   whtEnabled: boolean;
   warranty: DocumentWarranty | null;
   /** Percent (3). */

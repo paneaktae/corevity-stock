@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, FileText, Paperclip, Search, Trash2, Truck, Upload } from 'lucide-react';
+import { ArrowLeft, FileText, Paperclip, Plus, Search, Trash2, Truck, Upload } from 'lucide-react';
 import { deliverableInvoiceStatuses } from '../../shared/delivery-notes';
 import {
   invoiceAttachmentLimit,
@@ -20,7 +20,7 @@ import { PaymentInfo } from '../components/PaymentInfo';
 import { WarrantyInfo, WarrantyPicker } from '../components/Warranty';
 import { bankLogoPath } from '../../shared/thai-banks';
 import { PreviewDialog } from '../components/PreviewDialog';
-import { DepositDialog } from '../components/DepositDialog';
+import { DepositDialog, type DepositInput } from '../components/DepositDialog';
 import { api, date, useData, useDebounce } from '../lib';
 import { t } from '../i18n';
 import { AddLink, Badge, Empty, ErrorBox, Field, Header, Loading } from '../components/ui';
@@ -349,9 +349,11 @@ export function InvoicePage() {
     catch (e) { setActionError(localizeStockError((e as Error).message)); }
     finally { setBusy(false); }
   }
-  async function recordDeposit(depositAmount: number) {
+  async function recordDeposit({ amount, receivedDate, note }: DepositInput) {
     try {
-      await api(`/invoices/${current.id}/status`, { method: 'POST', body: JSON.stringify({ status: 'DEPOSIT_COMPLETE', depositAmount }) });
+      // The first deposit moves the invoice to deposit complete; later ones are added as installments.
+      if (current.status === 'DEPOSIT_COMPLETE') await api(`/invoices/${current.id}/deposits`, { method: 'POST', body: JSON.stringify({ amount, receivedDate, note }) });
+      else await api(`/invoices/${current.id}/status`, { method: 'POST', body: JSON.stringify({ status: 'DEPOSIT_COMPLETE', depositAmount: amount }) });
     } catch (e) {
       throw new Error(localizeStockError((e as Error).message), { cause: e });
     }
@@ -396,6 +398,13 @@ export function InvoicePage() {
         {invoice.whtEnabled && <><div><span>{t('Withholding tax')} ({invoice.whtRate}%)</span><strong>-{formatCurrency(invoice.whtAmount, invoice.currency)}</strong></div><div className="quotation-grand-total"><span>{t('Net payable')}</span><strong>{formatCurrency(invoice.netPayable, invoice.currency)}</strong></div></>}
         {invoice.depositAmount > 0 && <><div><span>{t('Deposit')}</span><strong>{formatCurrency(invoice.depositAmount, invoice.currency)}</strong></div><div><span>{t('Balance due')}</span><strong>{formatCurrency(balance, invoice.currency)}</strong></div></>}
       </div>
+      {(invoice.deposits.length > 0 || invoice.status === 'DEPOSIT_COMPLETE') && <div className="invoice-deposits">
+        <div className="section-heading"><h3>{t('Deposits received')}</h3>
+          {invoice.status === 'DEPOSIT_COMPLETE' && balance > 0 && <button type="button" disabled={busy} onClick={() => { setActionError(''); setAskDeposit(true); }}><Plus size={16} />{t('Add a deposit')}</button>}
+        </div>
+        {invoice.deposits.map((deposit) => <div key={deposit.id}><span>{date(deposit.receivedDate)}</span><strong>{formatCurrency(deposit.amount, invoice.currency)}</strong><small>{[deposit.note, deposit.createdBy].filter(Boolean).join(' · ')}</small></div>)}
+        <div className="invoice-deposits-total"><span>{t('Total deposits')}</span><strong>{formatCurrency(invoice.depositAmount, invoice.currency)}</strong></div>
+      </div>}
       <PaymentInfo company={invoice.company} terms={{ thai: invoice.paymentTerms, english: invoice.paymentTermsEn }} />
       <WarrantyInfo warranty={invoice.warranty} terms={{ thai: invoice.warrantyTerms, english: invoice.warrantyTermsEn }} />
       {invoice.notes && <div className="quotation-detail-term"><strong>{t('Additional notes')}</strong><p>{invoice.notes}</p></div>}
@@ -411,6 +420,8 @@ export function InvoicePage() {
       currency={invoice.currency}
       netPayable={invoice.netPayable}
       initialAmount={invoice.depositAmount}
+      received={invoice.status === 'DEPOSIT_COMPLETE' ? invoice.depositAmount : 0}
+      today={new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' })}
       customer={customerName(invoice)}
       products={invoice.items.filter((item) => item.productId).map((item) => `${item.sku} ${quotationItemTitle(item.productName, item.specification)}`)}
       onConfirm={recordDeposit}

@@ -8,6 +8,8 @@ import {
   invoiceAttachmentLimit,
   invoiceAttachmentMaxBytes,
   invoiceUpdateInput,
+  invoiceDepositInput,
+  type InvoiceDeposit,
   invoiceBalanceMinor,
   invoiceDueSoonDays,
   invoiceDueState,
@@ -215,6 +217,7 @@ function toInvoice(
   profile: CompanyRow | null,
   bank: Awaited<ReturnType<typeof resolveBankAccount>>,
   attachments: InvoiceAttachment[] = [],
+  deposits: InvoiceDeposit[] = [],
 ): Invoice {
   return {
     id: row.id,
@@ -253,6 +256,7 @@ function toInvoice(
         row.other_charges_minor,
     ),
     depositAmount: fromMinor(row.deposit_minor),
+    deposits,
     bankAccountId: row.bank_account_id ?? null,
     warranty: parseWarranty(row.warranty),
     whtEnabled: !!row.wht_enabled,
@@ -279,7 +283,7 @@ async function getInvoice(database: D1Database, invoiceId: string) {
     .bind(invoiceId)
     .first<InvoiceRow>();
   if (!row) fail(404, 'Invoice not found.');
-  const [items, history, profile, bank, issuer, attachments] = await Promise.all([
+  const [items, history, profile, bank, issuer, attachments, deposits] = await Promise.all([
     database
       .prepare(
         'SELECT ii.*,p.status AS product_status,p.target_body_part AS product_spec,r.customer_id AS reserved_for FROM invoice_items ii LEFT JOIN products p ON p.id=ii.product_id LEFT JOIN reservations r ON r.product_id=ii.product_id WHERE ii.invoice_id=? ORDER BY ii.sort_order,ii.rowid',
@@ -301,11 +305,17 @@ async function getInvoice(database: D1Database, invoiceId: string) {
       )
       .bind(invoiceId)
       .all<InvoiceAttachment>(),
+    database
+      .prepare(
+        'SELECT id,amount_minor AS amountMinor,received_date AS receivedDate,note,created_by AS createdBy,created_at AS createdAt FROM invoice_deposits WHERE invoice_id=? ORDER BY received_date,created_at,id',
+      )
+      .bind(invoiceId)
+      .all<Omit<InvoiceDeposit, 'amount'> & { amountMinor: number }>(),
   ]);
   return {
     row,
     items: items.results,
-    invoice: { ...toInvoice(row, items.results, history.results, profile, bank, attachments.results), issuer },
+    invoice: { ...toInvoice(row, items.results, history.results, profile, bank, attachments.results, deposits.results.map(({ amountMinor, ...deposit }) => ({ ...deposit, amount: fromMinor(amountMinor) }))), issuer },
   };
 }
 async function reserveInvoiceNumber(database: D1Database, year: number) {
@@ -815,6 +825,15 @@ invoiceRoutes.post('/:id/status', async (c) => {
         ...guardArgs,
       ),
   ];
+  // Moving to deposit complete records the first installment (the amount received).
+  if (next === 'DEPOSIT_COMPLETE' && depositMinor > 0)
+    statements.push(
+      database
+        .prepare(
+          `INSERT INTO invoice_deposits(id,invoice_id,amount_minor,received_date,note,created_by,created_at) SELECT ?,?,?,?,'',?,? WHERE ${guard}`,
+        )
+        .bind(id(), invoiceId, depositMinor, todayBangkok(), email, now, ...guardArgs),
+    );
   const productActivity = (productId: string, action: string, description: string) =>
     database
       .prepare(
@@ -941,6 +960,70 @@ invoiceRoutes.post('/:id/status', async (c) => {
     // The payment is already saved; a note that fails here is created when notes are next read.
     await ensureCommissionNotes(database).catch((error) => console.error('commission_note', error));
   }
+  return c.json((await getInvoice(database, invoiceId)).invoice);
+});
+
+/**
+ * Records another deposit installment on a deposit-complete invoice. The running
+ * total in invoices.deposit_minor may never pass the net payable; the check and both
+ * writes happen in one D1 batch, so two requests racing cannot overshoot it.
+ */
+invoiceRoutes.post('/:id/deposits', async (c) => {
+  const parsed = invoiceDepositInput.safeParse(await c.req.json());
+  if (!parsed.success) fail(422, 'Enter a deposit amount above zero and a valid date.');
+  const database = c.env.DB;
+  const invoiceId = c.req.param('id');
+  const { row } = await getInvoice(database, invoiceId);
+  if (row.status !== 'DEPOSIT_COMPLETE')
+    fail(409, 'Deposits can only be added while the invoice is deposit complete.');
+  const amountMinor = toMinor(parsed.data.amount);
+  const netMinor = row.grand_total_minor - (row.wht_minor ?? 0);
+  if (row.deposit_minor + amountMinor > netMinor)
+    fail(422, 'Total deposits cannot be more than the net payable.');
+  const email = authEmail(c);
+  const now = timestamp();
+  // Both statements test the same unchanged invoice row, so they pass or fail together.
+  const guard =
+    "EXISTS(SELECT 1 FROM invoices WHERE id=? AND status='DEPOSIT_COMPLETE' AND deposit_minor+?<=grand_total_minor-COALESCE(wht_minor,0))";
+  const results = await database.batch([
+    database
+      .prepare(
+        `INSERT INTO invoice_deposits(id,invoice_id,amount_minor,received_date,note,created_by,created_at) SELECT ?,?,?,?,?,?,? WHERE ${guard}`,
+      )
+      .bind(
+        id(),
+        invoiceId,
+        amountMinor,
+        parsed.data.receivedDate ?? todayBangkok(),
+        parsed.data.note,
+        email,
+        now,
+        invoiceId,
+        amountMinor,
+      ),
+    database
+      .prepare(
+        `INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) SELECT ?,?,?,?,?,?,? WHERE ${guard}`,
+      )
+      .bind(
+        id(),
+        'invoice',
+        invoiceId,
+        'deposit_recorded',
+        `Invoice ${row.invoice_number}: deposit ${parsed.data.amount} received`,
+        email,
+        now,
+        invoiceId,
+        amountMinor,
+      ),
+    database
+      .prepare(
+        "UPDATE invoices SET deposit_minor=deposit_minor+?,updated_at=? WHERE id=? AND status='DEPOSIT_COMPLETE' AND deposit_minor+?<=grand_total_minor-COALESCE(wht_minor,0)",
+      )
+      .bind(amountMinor, now, invoiceId, amountMinor),
+  ]);
+  if (!results[2]?.meta.changes)
+    fail(409, 'The invoice changed. Refresh and try again.');
   return c.json((await getInvoice(database, invoiceId)).invoice);
 });
 
