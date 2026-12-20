@@ -13,7 +13,7 @@ import {
   type InvoiceUpdateInput,
 } from '../../shared/invoices';
 import { quotationItemTitle, type Quotation } from '../../shared/quotations';
-import { calculateQuotationTotals, fromMinor, toMinor } from '../../shared/quotation-money';
+import { calculateQuotationTotals, fromMinor, lineDiscountFromUnit, toMinor, unitDiscountOf } from '../../shared/quotation-money';
 import type { PrintableDocument, PrintOptions } from '../quotationPrint';
 import { BankAccountSelect } from '../components/BankAccountSelect';
 import { PaymentInfo } from '../components/PaymentInfo';
@@ -35,6 +35,7 @@ type DraftItem = {
   imageAvailable: boolean;
   displayName: string;
   description: string;
+  showDescription: boolean;
   quantity: number;
   unitPrice: string;
   discount: string;
@@ -458,9 +459,10 @@ function draftFromInvoice(invoice: Invoice): DraftForm {
       imageAvailable: item.imageAvailable,
       displayName: item.productName,
       description: item.description,
+      showDescription: item.showDescription,
       quantity: item.quantity,
       unitPrice: String(item.unitPrice),
-      discount: String(item.discount || ''),
+      discount: String(unitDiscountOf(item.discount, item.quantity) || ''),
     })),
     discount: invoice.discount,
     deliveryFee: invoice.deliveryFee,
@@ -496,7 +498,7 @@ export function InvoiceForm() {
   let summary = { subtotal: 0, beforeTax: 0, vat: 0, total: 0, wht: 0, net: 0 };
   try {
     const totals = calculateQuotationTotals({
-      lines: draft.items.map((item) => ({ quantity: item.quantity, unitPriceMinor: toMinor(Number(item.unitPrice || 0)), discountMinor: toMinor(Number(item.discount || 0)) })),
+      lines: draft.items.map((item) => ({ quantity: item.quantity, unitPriceMinor: toMinor(Number(item.unitPrice || 0)), discountMinor: toMinor(lineDiscountFromUnit(Number(item.discount || 0), item.quantity)) })),
       discountMinor: toMinor(Number(draft.discount || 0)),
       deliveryFeeMinor: toMinor(Number(draft.deliveryFee || 0)),
       installationFeeMinor: toMinor(Number(draft.installationFee || 0)),
@@ -521,7 +523,7 @@ export function InvoiceForm() {
         installationFee: Number(draft.installationFee || 0),
         otherCharges: Number(draft.otherCharges || 0),
         depositAmount: Number(draft.depositAmount || 0),
-        items: draft.items.map((item) => ({ id: item.id, displayName: item.displayName, description: item.description, quantity: item.quantity, unitPrice: Number(item.unitPrice || 0), discount: Number(item.discount || 0) })),
+        items: draft.items.map((item) => ({ id: item.id, displayName: item.displayName, description: item.description, showDescription: item.showDescription, quantity: item.quantity, unitPrice: Number(item.unitPrice || 0), discount: lineDiscountFromUnit(Number(item.discount || 0), item.quantity) })),
       };
       await api<Invoice>(`/invoices/${invoice!.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
       navigate(`/invoices/${invoice!.id}`);
@@ -541,7 +543,7 @@ export function InvoiceForm() {
         </div></section>
         <section className="panel quotation-section"><h2>{t('Products')}</h2><p className="muted">{t('Products come from the quotation. You can change prices or remove a product, but not add new ones.')}</p>
           <div className="quotation-items">{draft.items.map((item, index) => {
-            const total = Math.max(0, item.quantity * Number(item.unitPrice || 0) - Number(item.discount || 0));
+            const total = Math.max(0, Math.round(item.quantity * (Number(item.unitPrice || 0) - Number(item.discount || 0)) * 100)) / 100;
             return <article className="quotation-item-editor panel" key={item.id}>
               <div className="quotation-item-top">
                 {item.imageAvailable ? <img src={`/api/invoices/${invoice.id}/items/${item.id}/image`} alt="" /> : <div className="quotation-image-placeholder"><FileText size={20} /></div>}
@@ -552,9 +554,10 @@ export function InvoiceForm() {
                 <Field label={t('Display name')}><input value={item.displayName} onChange={(e) => updateItem(index, { ...item, displayName: e.target.value })} /></Field>
                 <Field label={t('Quantity')}><input type="number" min="1" max="10000" step="1" value={item.quantity} onChange={(e) => updateItem(index, { ...item, quantity: Math.max(1, Number(e.target.value) || 1) })} /></Field>
                 <Field label={`${t('Unit price')} (${invoice.currency})`}><input type="number" min="0" step="0.01" inputMode="decimal" value={item.unitPrice} onChange={(e) => updateItem(index, { ...item, unitPrice: e.target.value })} /></Field>
-                <Field label={`${t('Item discount')} (${invoice.currency})`}><input type="number" min="0" step="0.01" inputMode="decimal" value={item.discount} onChange={(e) => updateItem(index, { ...item, discount: e.target.value })} /></Field>
+                <Field label={`${t('Discount per unit')} (${invoice.currency})`}><input type="number" min="0" step="any" inputMode="decimal" value={item.discount} onChange={(e) => updateItem(index, { ...item, discount: e.target.value })} /></Field>
               </div>
               <Field label={t('Description')}><textarea rows={3} value={item.description} onChange={(e) => updateItem(index, { ...item, description: e.target.value })} /></Field>
+              <label className="checkbox-row"><input type="checkbox" checked={item.showDescription} onChange={(e) => updateItem(index, { ...item, showDescription: e.target.checked })} />{t('Show the description on the document')}</label>
               <div className="quotation-item-total"><span>{t('Line total')}</span><strong>{formatCurrency(total, invoice.currency)}</strong></div>
             </article>;
           })}</div>

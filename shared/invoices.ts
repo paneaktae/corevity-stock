@@ -34,6 +34,7 @@ export const invoiceItemUpdate = z
     id: z.string().min(1),
     displayName: z.string().trim().min(1).max(200),
     description: z.string().trim().max(3000).default(''),
+    showDescription: z.boolean().default(true),
     quantity: z.number().int().min(1).max(10000),
     unitPrice: money,
     discount: money,
@@ -102,6 +103,8 @@ export type InvoiceItem = {
   model: string;
   sku: string;
   description: string;
+  /** Whether the description is printed on the document. */
+  showDescription: boolean;
   specification: string;
   imageAvailable: boolean;
   quantity: number;

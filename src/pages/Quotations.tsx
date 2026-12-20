@@ -4,7 +4,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, Copy, FileText, Plus, ReceiptText, Searc
 import type { Customer, CustomerDetail, CustomerInput, Product, ProductDetail } from '../../shared/schemas';
 import type { Quotation, QuotationInput, QuotationItemInput, QuotationStatus } from '../../shared/quotations';
 import { quotationItemTitle, quotationStatuses } from '../../shared/quotations';
-import { calculateQuotationTotals, fromMinor, toMinor } from '../../shared/quotation-money';
+import { calculateQuotationTotals, depositMinorFromPercent, fromMinor, lineDiscountFromUnit, toMinor, unitDiscountOf } from '../../shared/quotation-money';
 import { BankAccountSelect } from '../components/BankAccountSelect';
 import { PaymentInfo } from '../components/PaymentInfo';
 import { WarrantyInfo, WarrantyPicker } from '../components/Warranty';
@@ -24,6 +24,7 @@ type DraftItem = {
   imageId: string | null;
   displayName: string;
   description: string;
+  showDescription: boolean;
   quantity: number;
   unitPrice: string;
   discount: string;
@@ -53,6 +54,7 @@ function blankForm(defaultVatRate = 7, query?: URLSearchParams): DraftForm {
     currency: 'THB',
     items: [],
     discount: 0,
+    depositPercent: 0,
     deliveryFee: 0,
     installationFee: 0,
     otherCharges: 0,
@@ -84,11 +86,13 @@ function draftFromQuote(quote: Quotation): DraftForm {
       imageId: item.imageId || null,
       displayName: item.productName,
       description: item.description,
+      showDescription: item.showDescription,
       quantity: item.quantity,
       unitPrice: String(item.unitPrice),
-      discount: String(item.discount || ''),
+      discount: String(unitDiscountOf(item.discount, item.quantity) || ''),
     })),
     discount: quote.discount,
+    depositPercent: quote.depositPercent,
     deliveryFee: quote.deliveryFee,
     installationFee: quote.installationFee,
     otherCharges: quote.otherCharges,
@@ -113,7 +117,8 @@ function itemPayload(items: DraftItem[]): QuotationItemInput[] {
   return items.map((item) => ({
     ...item,
     unitPrice: Number(item.unitPrice || 0),
-    discount: Number(item.discount || 0),
+    // Entered per unit, stored per line.
+    discount: lineDiscountFromUnit(Number(item.discount || 0), item.quantity),
   }));
 }
 
@@ -173,7 +178,11 @@ function QuotationItemEditor({ item, index, currency, update, remove, move, coun
   remove: () => void; move: (direction: number) => void; count: number;
 }) {
   const { data } = useData<ProductDetail>(item.productId ? `/products/${item.productId}` : null);
-  const total = Math.max(0, item.quantity * Number(item.unitPrice || 0) - Number(item.discount || 0));
+  // Whole satang, like the server and the summary, so the line and the total never differ by a rounding.
+  const grossMinor = item.quantity * Math.round(Number(item.unitPrice || 0) * 100);
+  const discountMinor = Math.round(Number(item.discount || 0) * 100);
+  const total = Math.max(0, grossMinor - discountMinor * item.quantity) / 100;
+  const discountTooHigh = discountMinor > Math.round(Number(item.unitPrice || 0) * 100);
   const currentStatus = data?.product.status;
   return <article className="quotation-item-editor panel">
     <div className="quotation-item-top">
@@ -188,9 +197,11 @@ function QuotationItemEditor({ item, index, currency, update, remove, move, coun
       <Field label={t('Display name')}><input value={item.displayName} onChange={(e)=>update({...item,displayName:e.target.value})}/></Field>
       <Field label={t('Quantity')}><input type="number" min="1" max="10000" step="1" value={item.quantity} onChange={(e)=>update({...item,quantity:Math.max(1,Number(e.target.value)||1)})}/></Field>
       <Field label={`${t('Unit price')} (${currency})`}><input type="number" min="0" step="0.01" inputMode="decimal" value={item.unitPrice} onChange={(e)=>update({...item,unitPrice:e.target.value})}/></Field>
-      <Field label={`${t('Item discount')} (${currency})`}><input type="number" min="0" step="0.01" inputMode="decimal" value={item.discount} onChange={(e)=>update({...item,discount:e.target.value})}/></Field>
+      <Field label={`${t('Discount per unit')} (${currency})`}><input type="number" min="0" step="any" inputMode="decimal" value={item.discount} onChange={(e)=>update({...item,discount:e.target.value})}/></Field>
     </div>
+    {discountTooHigh&&<div className="warning">{t('The discount per unit cannot be more than the unit price.')}</div>}
     <Field label={t('Description')}><textarea rows={2} value={item.description} onChange={(e)=>update({...item,description:e.target.value})}/></Field>
+    <label className="checkbox-row"><input type="checkbox" checked={item.showDescription} onChange={(e)=>update({...item,showDescription:e.target.checked})}/>{t('Show the description on the document')}</label>
     <div className="quotation-item-total"><span>{t('Line total')}</span><strong>{formatCurrency(total,currency)}</strong></div>
   </article>;
 }
@@ -223,7 +234,7 @@ export function QuotationForm() {
       blank.paymentTermsEn=company.paymentTermsEn??'';
       blank.deliveryTermsEn=company.deliveryTermsEn??'';
       const productId=queryParams.get('productId');
-      if(productId){api<ProductDetail>(`/products/${productId}`).then(({product,images})=>setForm((current)=>({...blank,warranty:current.warranty,items:[{productId:product.id,imageId:images.find((photo)=>photo.isPrimary)?.id??images[0]?.id??null,displayName:quotationItemTitle(`${product.brand} ${product.model}`,product.targetBodyPart??''),description:'',quantity:1,unitPrice:String(product.sellingPrice),discount:''}]}))).catch(()=>setForm((current)=>({...blank,warranty:current.warranty})))}
+      if(productId){api<ProductDetail>(`/products/${productId}`).then(({product,images})=>setForm((current)=>({...blank,warranty:current.warranty,items:[{productId:product.id,imageId:images.find((photo)=>photo.isPrimary)?.id??images[0]?.id??null,displayName:quotationItemTitle(`${product.brand} ${product.model}`,product.targetBodyPart??''),description:'',showDescription:true,quantity:1,unitPrice:String(product.sellingPrice),discount:''}]}))).catch(()=>setForm((current)=>({...blank,warranty:current.warranty})))}
       else setForm((current)=>({...blank,warranty:current.warranty}));
       setInitialized(true);
     }
@@ -234,17 +245,17 @@ export function QuotationForm() {
     }
   },[prefilledCustomer]);
   const selectedCustomer=customers?.find((customer)=>customer.id===form.customerId) ?? (prefilledCustomer?.customer.id===form.customerId ? prefilledCustomer.customer : undefined);
-  const [summary,setSummary]=useState({subtotal:0,beforeTax:0,vat:0,total:0,wht:0,net:0});
+  const [summary,setSummary]=useState({subtotal:0,beforeTax:0,vat:0,total:0,wht:0,net:0,deposit:0});
   useEffect(()=>{
     try{
-      const totals=calculateQuotationTotals({lines:form.items.map((item)=>({quantity:item.quantity,unitPriceMinor:toMinor(Number(item.unitPrice||0)),discountMinor:toMinor(Number(item.discount||0))})),discountMinor:toMinor(Number(form.discount||0)),deliveryFeeMinor:toMinor(Number(form.deliveryFee||0)),installationFeeMinor:toMinor(Number(form.installationFee||0)),otherChargesMinor:toMinor(Number(form.otherCharges||0)),vatEnabled:form.vatEnabled,vatRateBps:Math.round(form.vatRate*100),taxMode:form.taxMode,whtEnabled:form.whtEnabled});
-      setSummary({subtotal:fromMinor(totals.subtotalMinor),beforeTax:fromMinor(totals.beforeTaxMinor),vat:fromMinor(totals.vatMinor),total:fromMinor(totals.grandTotalMinor),wht:fromMinor(totals.whtMinor),net:fromMinor(totals.netPayableMinor)});
-    }catch{setSummary({subtotal:0,beforeTax:0,vat:0,total:0,wht:0,net:0})}
+      const totals=calculateQuotationTotals({lines:form.items.map((item)=>({quantity:item.quantity,unitPriceMinor:toMinor(Number(item.unitPrice||0)),discountMinor:toMinor(lineDiscountFromUnit(Number(item.discount||0),item.quantity))})),discountMinor:toMinor(Number(form.discount||0)),deliveryFeeMinor:toMinor(Number(form.deliveryFee||0)),installationFeeMinor:toMinor(Number(form.installationFee||0)),otherChargesMinor:toMinor(Number(form.otherCharges||0)),vatEnabled:form.vatEnabled,vatRateBps:Math.round(form.vatRate*100),taxMode:form.taxMode,whtEnabled:form.whtEnabled});
+      setSummary({subtotal:fromMinor(totals.subtotalMinor),beforeTax:fromMinor(totals.beforeTaxMinor),vat:fromMinor(totals.vatMinor),total:fromMinor(totals.grandTotalMinor),wht:fromMinor(totals.whtMinor),net:fromMinor(totals.netPayableMinor),deposit:fromMinor(depositMinorFromPercent(totals.netPayableMinor,Math.round(Number(form.depositPercent||0)*100)))});
+    }catch{setSummary({subtotal:0,beforeTax:0,vat:0,total:0,wht:0,net:0,deposit:0})}
   },[form]);
   function updateItem(index:number,item:DraftItem){setForm((current)=>({...current,items:current.items.map((old,i)=>i===index?item:old)}))}
   function addProduct(product:ProductChoice){
     if(form.items.some((item)=>item.productId===product.id))return;
-    setForm((current)=>({...current,items:[...current.items,{productId:product.id,imageId:product.primaryImageId??null,displayName:quotationItemTitle(`${product.brand} ${product.model}`,product.targetBodyPart??''),description:'',quantity:1,unitPrice:String(product.sellingPrice),discount:''}]}));
+    setForm((current)=>({...current,items:[...current.items,{productId:product.id,imageId:product.primaryImageId??null,displayName:quotationItemTitle(`${product.brand} ${product.model}`,product.targetBodyPart??''),description:'',showDescription:true,quantity:1,unitPrice:String(product.sellingPrice),discount:''}]}));
     setProductQuery('');
   }
   async function submit(e:FormEvent){e.preventDefault();setError('');if(!form.customerId){setError(t('Select a customer.'));return}if(!form.items.length){setError(t('Add at least one product.'));return}setBusy(true);try{const payload={...form,discount:Number(form.discount||0),deliveryFee:Number(form.deliveryFee||0),installationFee:Number(form.installationFee||0),otherCharges:Number(form.otherCharges||0),items:itemPayload(form.items)};const saved=await api<Quotation>(quoteId?`/quotations/${quoteId}`:'/quotations',{method:quoteId?'PATCH':'POST',body:JSON.stringify(payload)});navigate(`/quotations/${saved.id}`)}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
@@ -281,6 +292,8 @@ export function QuotationForm() {
           <Field label={t('Tax calculation')}><select value={form.taxMode} onChange={(e)=>setForm({...form,taxMode:e.target.value as 'EXCLUSIVE'|'INCLUSIVE'})}><option value="EXCLUSIVE">{t('Tax exclusive')}</option><option value="INCLUSIVE">{t('Tax inclusive')}</option></select></Field>
         </div><label className="quotation-check"><input type="checkbox" checked={form.vatEnabled} onChange={(e)=>setForm({...form,vatEnabled:e.target.checked})}/>{t('Apply VAT')}</label><label className="quotation-check"><input type="checkbox" checked={form.whtEnabled} onChange={(e)=>setForm({...form,whtEnabled:e.target.checked})}/>{t('Withholding tax 3% (delivery and installation only)')}</label></section>
         <section className="panel quotation-section"><h2>{t('Terms and notes')}</h2><p className="muted">{t('Write each term in Thai and English. Thai documents print the Thai text, English documents the English text.')}</p>
+          <Field label={t('Deposit (% of the net payable)')}><input type="number" min="0" max="100" step="0.01" inputMode="decimal" value={form.depositPercent||''} placeholder="0" onChange={(e)=>setForm({...form,depositPercent:Math.min(100,Math.max(0,Number(e.target.value||0)))})}/></Field>
+          {form.depositPercent>0&&<div className="deposit-preview"><span>{t('Deposit due')} ({form.depositPercent}%)</span><strong>{formatCurrency(summary.deposit,form.currency)}</strong><small>{t('Balance after deposit')}: {formatCurrency(fromMinor(Math.max(0,toMinor(summary.net)-toMinor(summary.deposit))),form.currency)}</small></div>}
           {([['paymentTerms','paymentTermsEn','Payment terms'],['deliveryTerms','deliveryTermsEn','Delivery terms']] as const).map(([thKey,enKey,label])=><BilingualTermField key={thKey} label={label} thai={form[thKey]} english={form[enKey]} onThai={(value)=>setForm({...form,[thKey]:value})} onEnglish={(value)=>setForm({...form,[enKey]:value})}/>)}
         <WarrantyPicker value={form.warranty} useDefault={!quoteId} onChange={(warranty)=>setForm((current)=>({...current,warranty}))}/>
         <Field label={t('Additional notes')}><textarea rows={3} value={form.notes} onChange={(e)=>setForm({...form,notes:e.target.value})}/></Field>
@@ -290,6 +303,7 @@ export function QuotationForm() {
         {[[t('Subtotal'),summary.subtotal],[t('Special discount'),-Number(form.discount||0)],[t('Delivery fee'),Number(form.deliveryFee||0)],[t('Installation fee'),Number(form.installationFee||0)],[t('Other charges'),Number(form.otherCharges||0)],...(form.vatEnabled?[[t('Before tax'),summary.beforeTax],[t('VAT'),summary.vat]] as [string,number][]:[])].map(([label,value])=><div className="quotation-summary-line" key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value),form.currency)}</strong></div>)}
         <div className="quotation-grand-total"><span>{t('Grand total')}</span><strong>{formatCurrency(summary.total,form.currency)}</strong></div>
         {form.whtEnabled&&<><div className="quotation-summary-line"><span>{t('Withholding tax')} (3%)</span><strong>-{formatCurrency(summary.wht,form.currency)}</strong></div><div className="quotation-grand-total"><span>{t('Net payable')}</span><strong>{formatCurrency(summary.net,form.currency)}</strong></div></>}
+        {form.depositPercent>0&&<><div className="quotation-summary-line"><span>{t('Deposit due')} ({form.depositPercent}%)</span><strong>{formatCurrency(summary.deposit,form.currency)}</strong></div><div className="quotation-summary-line"><span>{t('Balance after deposit')}</span><strong>{formatCurrency(fromMinor(Math.max(0,toMinor(summary.net)-toMinor(summary.deposit))),form.currency)}</strong></div></>}
         <div className="quotation-summary-actions"><button className="primary" disabled={busy}>{busy?t('Saving…'):t('Save draft')}</button><Link className="button" to={quoteId?`/quotations/${quoteId}`:'/quotations'}>{t('Cancel')}</Link></div>
         <small>{t('Rounding: nearest minor currency unit. Totals are recalculated on save.')}</small>
       </aside>
@@ -334,7 +348,7 @@ export function QuotationPage() {
       <div className="section-heading"><h2>{t('Quotation details')}</h2><Badge value={quote.status}/></div>
       <div className="quotation-facts">{[[t('Customer'),quote.customer.companyName||quote.customer.name],[t('Issue date'),date(quote.issueDate)],[t('Valid until'),date(quote.validUntil)],[t('Sales contact'),quote.salesContactName],[t('Status'),t(quote.status)]].map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
       <div className="quotation-detail-items"><h3>{t('Products')}</h3>{quote.items.map((item)=><div className="quotation-detail-item" key={item.id}>{item.imageAvailable?<img src={`/api/quotations/${quote.id}/items/${item.id}/image`} alt=""/>:<div className="quotation-image-placeholder"><FileText size={18}/></div>}<div className="grow"><strong>{quotationItemTitle(item.productName,item.specification)}</strong><small>{item.sku}</small><small>{item.quantity} × {formatCurrency(item.unitPrice,quote.currency)}</small>{item.productStatus==='SOLD'||item.productStatus==='RESERVED'?<span className="warning">{t(item.productStatus==='SOLD'?'This product is sold.':'This product is reserved.')}</span>:null}</div><strong>{formatCurrency(item.lineTotal,quote.currency)}</strong></div>)}</div>
-      <div className="quotation-detail-totals">{[[t('Subtotal'),quote.subtotal],[t('Special discount'),-quote.discount],[t('Delivery fee'),quote.deliveryFee],[t('Installation fee'),quote.installationFee],[t('Other charges'),quote.otherCharges],...(quote.vatEnabled?[[t('Before tax'),quote.beforeTax] as [string,number],[`${t('VAT')} (${quote.vatRate}%)`,quote.vatAmount] as [string,number]]:[])].map(([label,value])=><div key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value),quote.currency)}</strong></div>)}<div className="quotation-grand-total"><span>{t('Grand total')}</span><strong>{formatCurrency(quote.grandTotal,quote.currency)}</strong></div>{quote.whtEnabled&&<><div><span>{t('Withholding tax')} ({quote.whtRate}%)</span><strong>-{formatCurrency(quote.whtAmount,quote.currency)}</strong></div><div className="quotation-grand-total"><span>{t('Net payable')}</span><strong>{formatCurrency(quote.netPayable,quote.currency)}</strong></div></>}</div>
+      <div className="quotation-detail-totals">{[[t('Subtotal'),quote.subtotal],[t('Special discount'),-quote.discount],[t('Delivery fee'),quote.deliveryFee],[t('Installation fee'),quote.installationFee],[t('Other charges'),quote.otherCharges],...(quote.vatEnabled?[[t('Before tax'),quote.beforeTax] as [string,number],[`${t('VAT')} (${quote.vatRate}%)`,quote.vatAmount] as [string,number]]:[])].map(([label,value])=><div key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value),quote.currency)}</strong></div>)}<div className="quotation-grand-total"><span>{t('Grand total')}</span><strong>{formatCurrency(quote.grandTotal,quote.currency)}</strong></div>{quote.whtEnabled&&<><div><span>{t('Withholding tax')} ({quote.whtRate}%)</span><strong>-{formatCurrency(quote.whtAmount,quote.currency)}</strong></div><div className="quotation-grand-total"><span>{t('Net payable')}</span><strong>{formatCurrency(quote.netPayable,quote.currency)}</strong></div></>}{quote.depositPercent>0&&<><div><span>{t('Deposit due')} ({quote.depositPercent}%)</span><strong>{formatCurrency(quote.depositAmount,quote.currency)}</strong></div><div><span>{t('Balance after deposit')}</span><strong>{formatCurrency(fromMinor(Math.max(0,toMinor(quote.netPayable)-toMinor(quote.depositAmount))),quote.currency)}</strong></div></>}</div>
       <PaymentInfo company={quote.company} showBank={quote.showBankAccount} terms={{thai:quote.paymentTerms,english:quote.paymentTermsEn}}/>
       <WarrantyInfo warranty={quote.warranty} terms={{thai:quote.warrantyTerms,english:quote.warrantyTermsEn}}/>
       {([['Delivery terms',quote.deliveryTerms,quote.deliveryTermsEn]] as const).map(([label,thai,english])=><BilingualTermText key={label} label={label} thai={thai} english={english}/>)}

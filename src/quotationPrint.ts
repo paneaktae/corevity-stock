@@ -1,5 +1,6 @@
 import { warrantyExclusionHeading, warrantyText } from '../shared/warranty';
 import { bankNameFor } from '../shared/thai-banks';
+import { unitDiscountOf } from '../shared/quotation-money';
 import {
   quotationCompanyNames,
   quotationItemTitle,
@@ -82,6 +83,9 @@ export type PrintableDocument = Pick<
   | 'warrantyTermsEn'
   | 'notes'
 > & {
+  /** Deposit asked for on a quotation (percent of the net payable, and the amount). */
+  depositPercent?: number;
+  depositAmount?: number;
   items: Pick<
     QuotationItem,
     | 'id'
@@ -89,6 +93,7 @@ export type PrintableDocument = Pick<
     | 'specification'
     | 'sku'
     | 'description'
+    | 'showDescription'
     | 'productStatus'
     | 'quantity'
     | 'unitPrice'
@@ -145,6 +150,14 @@ export function quotationPrintHtml(
       month: 'short',
       year: 'numeric',
     }).format(new Date(`${value.slice(0, 10)}T12:00:00+07:00`));
+  // Deposit the customer is asked for (quotations only; an invoice prints what it received).
+  const depositRows: [string, number][] =
+    (quote.depositAmount ?? 0) > 0
+      ? [
+          [`${t('Deposit due')} (${quote.depositPercent}%)`, quote.depositAmount ?? 0],
+          [t('Balance after deposit'), Math.max(0, Math.round((quote.netPayable - (quote.depositAmount ?? 0)) * 100) / 100)],
+        ]
+      : [];
   const totalRows: [string, number][] = [
     ['Subtotal', quote.subtotal],
     ['Special discount', -quote.discount],
@@ -201,8 +214,8 @@ ${printCss}
 </style></head><body><main class="paper">${printHeader(company, quote.quotationNumber, assets, language, t)}
 <section class="document-title"><h2>${escape(t(options.title))}</h2>${language === 'th' ? `<p>${escape(options.englishTitle)}</p>` : ''}</section>
 <section class="facts"><div><div class="field-label">${escape(t('Customer'))}</div><div class="customer-name">${escape(quote.customer.companyName || quote.customer.name)}</div><div class="customer-details">${[quote.customer.contactName, quote.customer.billingAddress, [quote.customer.phone, quote.customer.email].filter(Boolean).join(' · ')].filter(Boolean).map(escape).join('<br>')}</div></div><dl class="document-facts"><dt>${escape(t('Issue date'))}</dt><dd>${escape(date(quote.issueDate))}</dd><dt>${escape(t(options.secondDateLabel))}</dt><dd>${escape(date(quote.validUntil))}</dd>${options.reference ? `<dt>${escape(t(options.reference[0]))}</dt><dd>${escape(options.reference[1])}</dd>` : ''}<dt>${escape(t('Sales contact'))}</dt><dd>${escape(quote.salesContactName)}</dd></dl></section>
-<h3 class="section-title">${escape(t('Products'))}</h3><table><colgroup><col style="width:12%"><col style="width:32%"><col style="width:7%"><col style="width:17%"><col style="width:13%"><col style="width:19%"></colgroup><thead><tr><th>${escape(t('Photo'))}</th><th>${escape(t('Description'))}</th><th class="num">${escape(t('Qty'))}</th><th class="num">${escape(t('Unit price'))}</th><th class="num">${escape(t('Discount'))}</th><th class="num">${escape(t('Line total'))}</th></tr></thead><tbody>${quote.items.map((item) => `<tr><td class="photo">${image(assets[item.id], 'product-image')}</td><td class="item"><div class="product">${escape(quotationItemTitle(item.productName, item.specification))}</div><div class="product-meta">${escape(item.sku)}</div>${item.description ? `<div class="description">${escape(item.description)}</div>` : ''}${!options.hideStockNotes && (item.productStatus === 'SOLD' || item.productStatus === 'RESERVED') ? `<div class="description">${escape(t(item.productStatus === 'SOLD' ? 'This product is sold.' : 'This product is reserved.'))}</div>` : ''}</td><td class="num" data-label="${escape(t('Qty'))}">${escape(item.quantity)}</td><td class="num" data-label="${escape(t('Unit price'))}">${escape(amount(item.unitPrice))}</td><td class="num" data-label="${escape(t('Discount'))}">${escape(amount(item.discount))}</td><td class="num line-total" data-label="${escape(t('Line total'))}">${escape(amount(item.lineTotal))}</td></tr>`).join('')}</tbody></table>
-<section class="totals">${totalRows.map(([label, value]) => `<div class="total-line${label === 'Before tax' ? ' before-tax' : ''}"><span>${escape(t(label))}</span><span>${escape(amount(value))}</span></div>`).join('')}<div class="grand"><span>${escape(t('Grand total'))}</span><strong>${escape(amount(quote.grandTotal))}</strong></div>${quote.whtEnabled && quote.whtAmount > 0 ? `<div class="total-line after-total"><span>${escape(`${t('Withholding tax')} (${quote.whtRate}% ${t('of delivery and installation')})`)}</span><span>${escape(`-${amount(quote.whtAmount)}`)}</span></div><div class="total-line after-total net-payable"><span>${escape(t('Net payable'))}</span><span>${escape(amount(quote.netPayable))}</span></div>` : ''}${(options.afterTotal ?? []).map(([label, value]) => `<div class="total-line after-total"><span>${escape(t(label))}</span><span>${escape(amount(value))}</span></div>`).join('')}</section>
+<h3 class="section-title">${escape(t('Products'))}</h3><table><colgroup><col style="width:12%"><col style="width:32%"><col style="width:7%"><col style="width:17%"><col style="width:13%"><col style="width:19%"></colgroup><thead><tr><th>${escape(t('Photo'))}</th><th>${escape(t('Description'))}</th><th class="num">${escape(t('Qty'))}</th><th class="num">${escape(t('Unit price'))}</th><th class="num">${escape(t('Discount / unit'))}</th><th class="num">${escape(t('Line total'))}</th></tr></thead><tbody>${quote.items.map((item) => `<tr><td class="photo">${image(assets[item.id], 'product-image')}</td><td class="item"><div class="product">${escape(quotationItemTitle(item.productName, item.specification))}</div><div class="product-meta">${escape(item.sku)}</div>${item.description && item.showDescription !== false ? `<div class="description">${escape(item.description)}</div>` : ''}${!options.hideStockNotes && (item.productStatus === 'SOLD' || item.productStatus === 'RESERVED') ? `<div class="description">${escape(t(item.productStatus === 'SOLD' ? 'This product is sold.' : 'This product is reserved.'))}</div>` : ''}</td><td class="num" data-label="${escape(t('Qty'))}">${escape(item.quantity)}</td><td class="num" data-label="${escape(t('Unit price'))}">${escape(amount(item.unitPrice))}</td><td class="num" data-label="${escape(t('Discount / unit'))}">${escape(amount(unitDiscountOf(item.discount, item.quantity)))}</td><td class="num line-total" data-label="${escape(t('Line total'))}">${escape(amount(item.lineTotal))}</td></tr>`).join('')}</tbody></table>
+<section class="totals">${totalRows.map(([label, value]) => `<div class="total-line${label === 'Before tax' ? ' before-tax' : ''}"><span>${escape(t(label))}</span><span>${escape(amount(value))}</span></div>`).join('')}<div class="grand"><span>${escape(t('Grand total'))}</span><strong>${escape(amount(quote.grandTotal))}</strong></div>${quote.whtEnabled && quote.whtAmount > 0 ? `<div class="total-line after-total"><span>${escape(`${t('Withholding tax')} (${quote.whtRate}% ${t('of delivery and installation')})`)}</span><span>${escape(`-${amount(quote.whtAmount)}`)}</span></div><div class="total-line after-total net-payable"><span>${escape(t('Net payable'))}</span><span>${escape(amount(quote.netPayable))}</span></div>` : ''}${depositRows.map(([label, value]) => `<div class="total-line after-total"><span>${escape(label)}</span><span>${escape(amount(value))}</span></div>`).join('')}${(options.afterTotal ?? []).map(([label, value]) => `<div class="total-line after-total"><span>${escape(t(label))}</span><span>${escape(amount(value))}</span></div>`).join('')}</section>
 ${payment}
 ${warranty}
 ${terms.length ? `<section class="terms"><h3 class="terms-title">${escape(t('Terms'))}</h3><div class="terms-grid">${terms.map(([label, value]) => `<div class="term"><strong>${escape(t(label))}</strong><p>${escape(value)}</p></div>`).join('')}</div></section>` : ''}

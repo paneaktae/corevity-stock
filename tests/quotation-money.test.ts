@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateQuotationTotals, fromMinor, toMinor } from '../shared/quotation-money';
+import { calculateQuotationTotals, fromMinor, toMinor, depositMinorFromPercent, lineDiscountFromUnit, unitDiscountOf } from '../shared/quotation-money';
 
 describe('quotation money', () => {
   it('uses integer minor units and rounds VAT to the nearest satang', () => {
@@ -61,5 +61,26 @@ describe('withholding tax', () => {
     const totals = calculateQuotationTotals({ ...base, deliveryFeeMinor: 0, installationFeeMinor: 0, vatEnabled: false, taxMode: 'EXCLUSIVE', whtEnabled: true });
     expect(totals.whtMinor).toBe(0);
     expect(totals.netPayableMinor).toBe(105000);
+  });
+});
+
+describe('per-unit discounts and deposits', () => {
+  it('turns a per-unit discount into a line discount and back', () => {
+    expect(lineDiscountFromUnit(15, 7300)).toBe(109500);
+    expect(lineDiscountFromUnit(0.1, 3)).toBe(0.3);
+    expect(unitDiscountOf(109500, 7300)).toBe(15);
+    expect(unitDiscountOf(100, 3)).toBe(33.33333333);
+    // A per-unit figure read back and saved again keeps the stored line discount.
+    expect(lineDiscountFromUnit(unitDiscountOf(100, 3), 3)).toBe(100);
+    // Old whole-line discounts that do not divide evenly survive a read and a save.
+    for (const [line, quantity] of [[15, 7300], [100, 3], [0.01, 9973], [99.99, 7], [1234.56, 10000]])
+      expect(lineDiscountFromUnit(unitDiscountOf(line, quantity), quantity)).toBe(line);
+    expect(unitDiscountOf(50, 0)).toBe(0);
+  });
+  it('works the deposit out as a share of the net payable', () => {
+    expect(depositMinorFromPercent(10_000_000, 3000)).toBe(3_000_000);
+    expect(depositMinorFromPercent(33_333, 3333)).toBe(11_110);
+    expect(depositMinorFromPercent(100_000, 0)).toBe(0);
+    expect(depositMinorFromPercent(100_000, 10_000)).toBe(100_000);
   });
 });

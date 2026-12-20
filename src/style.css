@@ -4770,3 +4770,7 @@ html[data-theme='dark'] .space3d-selected { border-color: #34518f; background: #
 
 .deposit-row-actions { display: inline-flex; gap: 4px; margin-left: auto; }
 .deposit-row-actions button { padding: 4px 6px; min-height: 0; }
+
+.deposit-preview { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--brand-soft); }
+.deposit-preview strong { font-size: 18px; color: var(--brand-blue); font-variant-numeric: tabular-nums; }
+.deposit-preview small { color: var(--muted-text); }

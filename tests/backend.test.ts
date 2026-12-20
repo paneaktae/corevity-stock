@@ -2522,6 +2522,69 @@ describe('invoice workflow', () => {
     expect((await stock(item.id))?.status).toBe('RESERVED');
   });
 
+  it('asks for a deposit as a percentage of the net payable', async () => {
+    const buyer = await customer();
+    const item = await product('Quote Deposit');
+    const body = (depositPercent: number, extra: object = {}) => ({
+      customerId: buyer.id, issueDate: '2026-11-22', validUntil: '2026-12-22', currency: 'THB',
+      items: [{ productId: item.id, displayName: 'Deposit item', description: '', quantity: 10, unitPrice: 1000, discount: 0 }],
+      discount: 0, deliveryFee: 10000, installationFee: 0, otherCharges: 0, vatEnabled: false, depositPercent, ...extra,
+    });
+    const none = await json<Quotation>(await request('/quotations', 'POST', { ...body(0) }));
+    expect(none.depositPercent).toBe(0);
+    expect(none.depositAmount).toBe(0);
+    const made = await json<Quotation>(await request('/quotations', 'POST', body(30)));
+    expect(made.grandTotal).toBe(20000);
+    expect([made.depositPercent, made.depositAmount]).toEqual([30, 6000]);
+    // With withholding tax the deposit is a share of what the customer actually pays.
+    const wht = await json<Quotation>(await request('/quotations', 'POST', body(50, { whtEnabled: true })));
+    expect([wht.netPayable, wht.depositAmount]).toEqual([19700, 9850]);
+    const edited = await json<Quotation>(await request(`/quotations/${made.id}`, 'PATCH', body(12.5)));
+    expect([edited.depositPercent, edited.depositAmount]).toEqual([12.5, 2500]);
+    const copy = await json<Quotation>(await request(`/quotations/${edited.id}/duplicate`, 'POST'));
+    expect([copy.depositPercent, copy.depositAmount]).toEqual([12.5, 2500]);
+    expect((await request('/quotations', 'POST', body(101))).status).toBe(422);
+    expect((await request('/quotations', 'POST', body(-1))).status).toBe(422);
+  });
+
+  it('lets each item hide its description and carries the choice to the invoice', async () => {
+    const buyer = await customer();
+    const [first, second] = [await product('Describe A'), await product('Describe B')];
+    const created = await json<Quotation>(
+      await request('/quotations', 'POST', {
+        customerId: buyer.id, issueDate: '2026-11-22', validUntil: '2026-12-22', currency: 'THB',
+        items: [
+          { productId: first.id, displayName: 'A', description: 'Shown text', quantity: 2, unitPrice: 500, discount: 100 },
+          { productId: second.id, displayName: 'B', description: 'Hidden text', showDescription: false, quantity: 1, unitPrice: 700, discount: 0 },
+        ],
+        discount: 0, deliveryFee: 0, installationFee: 0, otherCharges: 0, vatEnabled: false,
+      }),
+    );
+    expect(created.items.map((i) => [i.description, i.showDescription])).toEqual([['Shown text', true], ['Hidden text', false]]);
+    // The line discount is taken off the line (2 × 500 − 100).
+    expect(created.items[0].lineTotal).toBe(900);
+    // Editing the draft keeps and changes the choice.
+    const edited = await json<Quotation>(
+      await request(`/quotations/${created.id}`, 'PATCH', {
+        customerId: buyer.id, issueDate: '2026-11-22', validUntil: '2026-12-22', currency: 'THB',
+        items: created.items.map((i) => ({ productId: i.productId, displayName: i.productName, description: i.description, showDescription: !i.showDescription, quantity: i.quantity, unitPrice: i.unitPrice, discount: i.discount })),
+        discount: 0, deliveryFee: 0, installationFee: 0, otherCharges: 0, vatEnabled: false,
+      }),
+    );
+    expect(edited.items.map((i) => i.showDescription)).toEqual([false, true]);
+    const invoice = await invoiceFor(created.id);
+    expect(invoice.items.map((i) => i.showDescription)).toEqual([false, true]);
+    const saved = await json<Invoice>(
+      await request(`/invoices/${invoice.id}`, 'PATCH', {
+        issueDate: invoice.issueDate, dueDate: invoice.dueDate, discount: 0, deliveryFee: 0, installationFee: 0, otherCharges: 0,
+        vatEnabled: false, vatRate: 7, taxMode: 'EXCLUSIVE', whtEnabled: false, depositAmount: 0,
+        bankAccountId: null, warranty: null, paymentTerms: '', paymentTermsEn: '', warrantyTerms: '', warrantyTermsEn: '', notes: '',
+        items: invoice.items.map((i) => ({ id: i.id, displayName: i.productName, description: i.description, showDescription: true, quantity: i.quantity, unitPrice: i.unitPrice, discount: i.discount })),
+      }),
+    );
+    expect(saved.items.map((i) => i.showDescription)).toEqual([true, true]);
+  });
+
   it('records deposits in installments and never past the net payable', async () => {
     const buyer = await customer();
     const item = await product('Invoice Installments');

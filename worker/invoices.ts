@@ -121,6 +121,7 @@ type InvoiceItemRow = {
   discount_minor: number;
   line_total_minor: number;
   sort_order: number;
+  show_description: number;
   product_status?: string | null;
   product_spec?: string | null;
   reserved_for?: string | null;
@@ -170,6 +171,7 @@ type QuoteItemSourceRow = {
   discount_minor: number;
   line_total_minor: number;
   sort_order: number;
+  show_description: number;
 };
 type StockRow = {
   id: string;
@@ -199,6 +201,7 @@ function toItem(row: InvoiceItemRow): InvoiceItem {
     model: row.model_snapshot,
     sku: row.sku_snapshot,
     description: row.description_snapshot,
+    showDescription: !!row.show_description,
     specification: row.product_spec ?? '',
     imageAvailable: !!row.image_key_snapshot,
     quantity: row.quantity,
@@ -537,7 +540,7 @@ invoiceRoutes.post('/', async (c) => {
       itemStatements.push(
         database
           .prepare(
-            'INSERT INTO invoice_items(id,invoice_id,product_id,product_name_snapshot,brand_snapshot,model_snapshot,sku_snapshot,description_snapshot,image_key_snapshot,image_mime_snapshot,quantity,unit_price_minor,discount_minor,line_total_minor,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            'INSERT INTO invoice_items(id,invoice_id,product_id,product_name_snapshot,brand_snapshot,model_snapshot,sku_snapshot,description_snapshot,image_key_snapshot,image_mime_snapshot,quantity,unit_price_minor,discount_minor,line_total_minor,sort_order,show_description) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
           )
           .bind(
             itemId,
@@ -555,6 +558,7 @@ invoiceRoutes.post('/', async (c) => {
             item.discount_minor,
             item.line_total_minor,
             index,
+            item.show_description,
           ),
       );
     }
@@ -735,11 +739,12 @@ invoiceRoutes.patch('/:id', async (c) => {
     ...input.items.map((item, index) =>
       database
         .prepare(
-          `UPDATE invoice_items SET product_name_snapshot=?,description_snapshot=?,quantity=?,unit_price_minor=?,discount_minor=?,line_total_minor=?,sort_order=? WHERE id=? AND invoice_id=? AND ${draftGuard}`,
+          `UPDATE invoice_items SET product_name_snapshot=?,description_snapshot=?,show_description=?,quantity=?,unit_price_minor=?,discount_minor=?,line_total_minor=?,sort_order=? WHERE id=? AND invoice_id=? AND ${draftGuard}`,
         )
         .bind(
           item.displayName,
           item.description,
+          item.showDescription ? 1 : 0,
           item.quantity,
           toMinor(item.unitPrice),
           toMinor(item.discount),

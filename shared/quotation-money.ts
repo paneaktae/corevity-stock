@@ -9,6 +9,26 @@ export function fromMinor(value: number): number {
   return value / 100;
 }
 
+/**
+ * Item discounts are entered per unit but stored per line (quantity × unit discount).
+ * Whole satang, so the line and the document totals agree.
+ */
+export function lineDiscountFromUnit(unitDiscount: number, quantity: number): number {
+  return Math.round(unitDiscount * quantity * 100) / 100;
+}
+/**
+ * The per-unit discount of a stored line discount, for showing and editing. Eight decimals,
+ * so a line discount that does not divide evenly (saved before discounts were per unit)
+ * still comes back to the same satang amount when it is multiplied again.
+ */
+export function unitDiscountOf(lineDiscount: number, quantity: number): number {
+  return quantity > 0 ? Number((lineDiscount / quantity).toFixed(8)) : 0;
+}
+/** The deposit asked for: a percentage (basis points) of the net payable, in satang. */
+export function depositMinorFromPercent(netPayableMinor: number, percentBps: number): number {
+  return Math.round((netPayableMinor * percentBps) / 10000);
+}
+
 export type LineInput = {
   quantity: number;
   unitPriceMinor: number;

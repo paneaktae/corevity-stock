@@ -16,7 +16,7 @@ const doc = {
     defaultVatRate: 7, logoAvailable: false,
   },
   salesContactName: 'Sales',
-  items: [{ id: 'i1', productName: 'Hammer Strength Plate Loaded', specification: 'DY Row', sku: 'SKU-1', description: '', productStatus: 'RESERVED', quantity: 1, unitPrice: 1000, discount: 0, lineTotal: 1000 }],
+  items: [{ id: 'i1', productName: 'Hammer Strength Plate Loaded', specification: 'DY Row', sku: 'SKU-1', description: '', showDescription: true, productStatus: 'RESERVED', quantity: 1, unitPrice: 1000, discount: 0, lineTotal: 1000 }],
   subtotal: 1000, discount: 0, deliveryFee: 0, installationFee: 0, otherCharges: 0,
   vatEnabled: false, vatRate: 7, vatAmount: 0, grandTotal: 1000, beforeTax: 1000, whtEnabled: false, whtRate: 3, whtAmount: 0, netPayable: 1000, warranty: null,
   paymentTerms: '', deliveryTerms: '', warrantyTerms: '', notes: '',
@@ -205,5 +205,38 @@ describe('invoice print layout', () => {
     expect(html).toContain('(<span>สมชาย ใจดี</span>)');
     expect(html.indexOf('ผู้สั่งซื้อ')).toBeLessThan(html.indexOf('data:image/png;base64,AAAA'));
     expect(quotationPrintHtml(signed, {}, fonts, 'th', (v) => translate(v, 'th'))).not.toContain('data:image/png;base64,AAAA');
+  });
+
+  it('prints an item description only when it is shown', () => {
+    const fonts = { latinRegular: '', latinBold: '', thaiRegular: '', thaiBold: '' };
+    const options = { title: 'Invoice', englishTitle: 'INVOICE', secondDateLabel: 'Due date' };
+    const html = (showDescription: boolean) =>
+      quotationPrintHtml(
+        { ...doc, items: [{ ...doc.items[0], description: 'Belt drive, 3 HP motor', showDescription }] },
+        {},
+        fonts,
+        'en',
+        (v) => v,
+        options,
+      );
+    expect(html(true)).toContain('Belt drive, 3 HP motor');
+    expect(html(false)).not.toContain('Belt drive, 3 HP motor');
+  });
+
+  it('prints the discount per unit and the deposit asked for on a quotation', () => {
+    const fonts = { latinRegular: '', latinBold: '', thaiRegular: '', thaiBold: '' };
+    const quote = {
+      ...doc,
+      items: [{ ...doc.items[0], quantity: 4, unitPrice: 1000, discount: 200, lineTotal: 3800 }],
+      grandTotal: 3800, netPayable: 3800, depositPercent: 30, depositAmount: 1140,
+    };
+    const html = quotationPrintHtml(quote, {}, fonts, 'en', (v) => v, { title: 'Quotation', englishTitle: 'QUOTATION', secondDateLabel: 'Valid until' });
+    expect(html).toContain('Discount / unit');
+    expect(html).toContain('50.00'); // 200 over 4 units
+    expect(html).toContain('Deposit due (30%)');
+    expect(html).toContain('1,140.00');
+    expect(html).toContain('2,660.00'); // balance after the deposit
+    const none = quotationPrintHtml({ ...quote, depositPercent: 0, depositAmount: 0 }, {}, fonts, 'en', (v) => v, { title: 'Quotation', englishTitle: 'QUOTATION', secondDateLabel: 'Valid until' });
+    expect(none).not.toContain('Deposit due');
   });
 });

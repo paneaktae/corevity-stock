@@ -24,6 +24,7 @@ import {
   type Quotation,
 } from '../../shared/quotations';
 import { getLanguage, t, translate, type Language } from '../i18n';
+import { unitDiscountOf } from '../../shared/quotation-money';
 import { useMemo, useState } from 'react';
 import type { TextProps } from '@react-pdf/renderer';
 
@@ -304,7 +305,7 @@ export function QuotationDocument({
           <PText style={styles.cellProduct}>{t('Description')}</PText>
           <PText style={styles.cellQty}>{t('Qty')}</PText>
           <PText style={styles.cellPrice}>{t('Unit price')}</PText>
-          <PText style={styles.cellDiscount}>{t('Discount')}</PText>
+          <PText style={styles.cellDiscount}>{t('Discount / unit')}</PText>
           <PText style={styles.cellTotal}>{t('Line total')}</PText>
         </View>
         {quote.items.map((item) => (
@@ -321,7 +322,7 @@ export function QuotationDocument({
                 {quotationItemTitle(item.productName, item.specification)}
               </PText>
               <PText style={styles.productMeta}>{item.sku}</PText>
-              {item.description ? (
+              {item.description && item.showDescription !== false ? (
                 <PText style={styles.description}>{item.description}</PText>
               ) : null}
               {item.productStatus === 'SOLD' ||
@@ -340,7 +341,7 @@ export function QuotationDocument({
               {amount(item.unitPrice, quote.currency)}
             </PText>
             <PText style={styles.cellDiscount}>
-              {amount(item.discount, quote.currency)}
+              {amount(unitDiscountOf(item.discount, item.quantity), quote.currency)}
             </PText>
             <PText style={styles.cellTotal}>
               {amount(item.lineTotal, quote.currency)}
@@ -370,6 +371,30 @@ export function QuotationDocument({
             <PText>{t('Grand total')}</PText>
             <PText>{amount(quote.grandTotal, quote.currency)}</PText>
           </View>
+          {quote.whtEnabled && quote.whtAmount > 0 ? (
+            <>
+              <View style={styles.totalLine}>
+                <PText style={styles.totalLabel}>{t('Withholding tax')} ({quote.whtRate}%)</PText>
+                <PText>-{amount(quote.whtAmount, quote.currency)}</PText>
+              </View>
+              <View style={styles.totalLine}>
+                <PText style={styles.totalLabel}>{t('Net payable')}</PText>
+                <PText>{amount(quote.netPayable, quote.currency)}</PText>
+              </View>
+            </>
+          ) : null}
+          {quote.depositAmount > 0 ? (
+            <>
+              <View style={styles.totalLine}>
+                <PText style={styles.totalLabel}>{t('Deposit due')} ({quote.depositPercent}%)</PText>
+                <PText>{amount(quote.depositAmount, quote.currency)}</PText>
+              </View>
+              <View style={styles.totalLine}>
+                <PText style={styles.totalLabel}>{t('Balance after deposit')}</PText>
+                <PText>{amount(Math.max(0, Math.round((quote.netPayable - quote.depositAmount) * 100) / 100), quote.currency)}</PText>
+              </View>
+            </>
+          ) : null}
         </View>
         {terms.length ? (
           <PText style={styles.sectionTitle}>{t('Terms')}</PText>

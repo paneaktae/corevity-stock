@@ -21,6 +21,8 @@ export const quotationItemInput = z
     imageId: z.string().max(100).nullable().default(null),
     displayName: z.string().trim().min(1).max(200),
     description: z.string().trim().max(3000).default(''),
+    /** Print the description on the document; false hides it for this item. */
+    showDescription: z.boolean().default(true),
     quantity: z.number().int().min(1).max(10000),
     unitPrice: money,
     discount: money,
@@ -35,6 +37,8 @@ export const quotationInput = z
     currency: z.enum(['THB', 'USD']).default('THB'),
     items: z.array(quotationItemInput).min(1).max(100),
     discount: money,
+    /** Deposit asked for, as a percentage of the net payable (0 = none). */
+    depositPercent: z.number().finite().min(0).max(100).default(0),
     deliveryFee: money,
     installationFee: money,
     otherCharges: money,
@@ -125,6 +129,8 @@ export type QuotationItem = {
   model: string;
   sku: string;
   description: string;
+  /** Whether the description is printed on the document. */
+  showDescription: boolean;
   condition: string;
   /** Product specification (Inventory "Specification"), read live from the product. */
   specification: string;
@@ -162,6 +168,9 @@ export type Quotation = {
   vatAmount: number;
   grandTotal: number;
   beforeTax: number;
+  /** Deposit percentage of the net payable, and the amount it comes to. */
+  depositPercent: number;
+  depositAmount: number;
   paymentTerms: string;
   deliveryTerms: string;
   warrantyTerms: string;

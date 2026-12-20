@@ -25,6 +25,7 @@ import { parseWarranty } from '../shared/warranty';
 import { documentIssuer } from './salespeople';
 import {
   calculateQuotationTotals,
+  depositMinorFromPercent,
   fromMinor,
   toMinor,
 } from '../shared/quotation-money';
@@ -92,6 +93,7 @@ type QuoteRow = {
   wht_enabled?: number;
   wht_rate_bps?: number;
   wht_minor?: number;
+  deposit_percent_bps?: number;
   warranty?: string;
   notes: string;
   created_by: string;
@@ -116,6 +118,7 @@ type ItemRow = {
   discount_minor: number;
   line_total_minor: number;
   sort_order: number;
+  show_description: number;
   product_status?: string | null;
   product_spec?: string | null;
 };
@@ -231,6 +234,7 @@ function toItem(row: ItemRow): QuotationItem {
     model: row.model_snapshot,
     sku: row.sku_snapshot,
     description: row.description_snapshot,
+    showDescription: !!row.show_description,
     condition: row.condition_snapshot,
     imageAvailable: !!row.image_key_snapshot,
     imageId: row.image_id_snapshot,
@@ -308,6 +312,10 @@ function toQuote(
     whtRate: (row.wht_rate_bps ?? 300) / 100,
     whtAmount: fromMinor(row.wht_minor ?? 0),
     netPayable: fromMinor(row.grand_total_minor - (row.wht_minor ?? 0)),
+    depositPercent: (row.deposit_percent_bps ?? 0) / 100,
+    depositAmount: fromMinor(
+      depositMinorFromPercent(row.grand_total_minor - (row.wht_minor ?? 0), row.deposit_percent_bps ?? 0),
+    ),
     notes: row.notes,
     createdBy: row.created_by,
     createdAt: row.created_at,
@@ -378,7 +386,7 @@ function itemStatement(
 ) {
   return database
     .prepare(
-      'INSERT INTO quotation_items(id,quotation_id,product_id,product_name_snapshot,brand_snapshot,model_snapshot,sku_snapshot,description_snapshot,condition_snapshot,image_key_snapshot,image_mime_snapshot,image_id_snapshot,quantity,unit_price_minor,discount_minor,line_total_minor,sort_order) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+      'INSERT INTO quotation_items(id,quotation_id,product_id,product_name_snapshot,brand_snapshot,model_snapshot,sku_snapshot,description_snapshot,condition_snapshot,image_key_snapshot,image_mime_snapshot,image_id_snapshot,quantity,unit_price_minor,discount_minor,line_total_minor,sort_order,show_description) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     )
     .bind(
       item.id,
@@ -398,6 +406,7 @@ function itemStatement(
       item.discount_minor,
       item.line_total_minor,
       item.sort_order,
+      item.show_description,
     );
 }
 async function reserveNumber(database: D1Database, year: number) {
@@ -497,6 +506,7 @@ async function resolveItems(
         discount_minor: lines[index].discountMinor,
         line_total_minor: totals.lineTotalsMinor[index],
         sort_order: index,
+        show_description: item.showDescription === false ? 0 : 1,
         product_status: product.status,
       });
     }
@@ -589,7 +599,7 @@ function englishTermsStatement(
 ) {
   return database
     .prepare(
-      `UPDATE quotations SET payment_terms_en=?,delivery_terms_en=?,warranty_terms_en=?,show_bank_account=?,bank_account_id=?,wht_enabled=?,wht_rate_bps=300,wht_minor=?,warranty=? WHERE id=?${draftOnly ? " AND status='DRAFT'" : ''}`,
+      `UPDATE quotations SET payment_terms_en=?,delivery_terms_en=?,warranty_terms_en=?,show_bank_account=?,bank_account_id=?,wht_enabled=?,wht_rate_bps=300,wht_minor=?,warranty=?,deposit_percent_bps=? WHERE id=?${draftOnly ? " AND status='DRAFT'" : ''}`,
     )
     .bind(
       input.paymentTermsEn,
@@ -600,6 +610,7 @@ function englishTermsStatement(
       input.whtEnabled ? 1 : 0,
       totals.whtMinor,
       input.warranty ? JSON.stringify(input.warranty) : '',
+      Math.round(input.depositPercent * 100),
       quoteId,
     );
 }
@@ -924,8 +935,8 @@ quotationRoutes.patch('/:id', async (c) => {
       .bind(quoteId,quoteId),
     ...items.map((item) =>
       database
-        .prepare("INSERT INTO quotation_items SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM quotations WHERE id=? AND status='DRAFT')")
-        .bind(item.id,item.quotation_id,item.product_id,item.product_name_snapshot,item.brand_snapshot,item.model_snapshot,item.sku_snapshot,item.description_snapshot,item.condition_snapshot,item.image_key_snapshot,item.image_mime_snapshot,item.image_id_snapshot,item.quantity,item.unit_price_minor,item.discount_minor,item.line_total_minor,item.sort_order,quoteId),
+        .prepare("INSERT INTO quotation_items SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM quotations WHERE id=? AND status='DRAFT')")
+        .bind(item.id,item.quotation_id,item.product_id,item.product_name_snapshot,item.brand_snapshot,item.model_snapshot,item.sku_snapshot,item.description_snapshot,item.condition_snapshot,item.image_key_snapshot,item.image_mime_snapshot,item.image_id_snapshot,item.quantity,item.unit_price_minor,item.discount_minor,item.line_total_minor,item.sort_order,item.show_description,quoteId),
     ),
   ];
   try {
@@ -1029,7 +1040,7 @@ quotationRoutes.post('/:id/duplicate', async (c) => {
     ).bind(newId,newNumber,row.customer_id,row.lead_id,'DRAFT',today,due,row.currency,row.customer_snapshot,JSON.stringify(newCompany),email,await salespersonName(c.env.DB,email),row.subtotal_minor,row.discount_minor,row.delivery_fee_minor,row.installation_fee_minor,row.other_charges_minor,row.vat_enabled,row.vat_rate_bps,row.tax_mode,row.vat_minor,row.grand_total_minor,row.payment_terms,row.delivery_terms,row.warranty_terms,row.notes,email,createdAt,createdAt);
     await c.env.DB.batch([
       insertQuote,
-      c.env.DB.prepare('UPDATE quotations SET payment_terms_en=?,delivery_terms_en=?,warranty_terms_en=?,show_bank_account=?,bank_account_id=?,wht_enabled=?,wht_rate_bps=?,wht_minor=?,warranty=? WHERE id=?').bind(row.payment_terms_en ?? '',row.delivery_terms_en ?? '',row.warranty_terms_en ?? '',row.show_bank_account ? 1 : 0,row.bank_account_id ?? null,row.wht_enabled ? 1 : 0,row.wht_rate_bps ?? 300,row.wht_minor ?? 0,row.warranty ?? '',newId),
+      c.env.DB.prepare('UPDATE quotations SET payment_terms_en=?,delivery_terms_en=?,warranty_terms_en=?,show_bank_account=?,bank_account_id=?,wht_enabled=?,wht_rate_bps=?,wht_minor=?,warranty=?,deposit_percent_bps=? WHERE id=?').bind(row.payment_terms_en ?? '',row.delivery_terms_en ?? '',row.warranty_terms_en ?? '',row.show_bank_account ? 1 : 0,row.bank_account_id ?? null,row.wht_enabled ? 1 : 0,row.wht_rate_bps ?? 300,row.wht_minor ?? 0,row.warranty ?? '',row.deposit_percent_bps ?? 0,newId),
       ...newItems.map((item)=>itemStatement(c.env.DB,newId,item)),
       c.env.DB.prepare("INSERT INTO quotation_status_history(id,quotation_id,from_status,to_status,changed_by,created_at) VALUES(?,?,NULL,'DRAFT',?,?)").bind(id(),newId,email,createdAt),
       c.env.DB.prepare('INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) VALUES(?,?,?,?,?,?,?)').bind(id(),'quotation',newId,'duplicated',`Quotation ${newNumber} duplicated`,email,createdAt),
