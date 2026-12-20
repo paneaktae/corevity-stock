@@ -8,20 +8,16 @@ export function PaymentInfo({
   company,
   showBank = true,
   terms,
-  depositPercent,
 }: {
   company: QuotationCompanySnapshot;
   showBank?: boolean;
   terms: { thai: string; english: string };
-  /** Deposit percentage asked for on a quotation (the amount is shown with the totals). */
-  depositPercent?: number;
 }) {
   const language = getLanguage() === 'en' ? 'en' : 'th';
   const accountName = (language === 'en' && company.bankDetailsEn) || company.bankDetails || company.bankDetailsEn;
   const bankName = bankNameFor(company.bankName ?? '', language);
   const hasBank = !!(accountName || company.bankAccountNumber);
-  const hasDeposit = !!depositPercent && depositPercent > 0;
-  const hasTerms = !!(terms.thai.trim() || terms.english.trim()) || hasDeposit;
+  const hasTerms = !!(terms.thai.trim() || terms.english.trim());
   if (!showBank && !hasTerms) return null;
   return (
     <section className="payment-card" aria-label={t('Payment information')}>
@@ -46,7 +42,6 @@ export function PaymentInfo({
           <strong>{t('Payment terms')}</strong>
           {terms.thai.trim() && <p lang="th">{terms.thai}</p>}
           {terms.english.trim() && <p lang="en">{terms.english}</p>}
-          {hasDeposit && <p className="payment-card-deposit">{t('Deposit due')} ({depositPercent}%)</p>}
         </div>
       )}
     </section>

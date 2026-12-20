@@ -99,12 +99,11 @@ function draftFromQuote(quote: Quotation): DraftForm {
     vatEnabled: quote.vatEnabled,
     vatRate: quote.vatRate,
     taxMode: quote.taxMode,
-    // The payment term is the deposit percentage now; the free-text term is no longer edited.
-    paymentTerms: '',
+    paymentTerms: quote.paymentTerms,
     deliveryTerms: quote.deliveryTerms,
     // Warranty now comes from a warranty set; saving a draft drops the old free text.
     warrantyTerms: '',
-    paymentTermsEn: '',
+    paymentTermsEn: quote.paymentTermsEn,
     deliveryTermsEn: quote.deliveryTermsEn,
     warrantyTermsEn: '',
     showBankAccount: quote.showBankAccount,
@@ -230,7 +229,9 @@ export function QuotationForm() {
     if(quoteId && existing && !initialized){setForm(draftFromQuote(existing));setCustomerQuery(existing.customer.companyName || existing.customer.name);setInitialized(true)}
     else if(!quoteId && !initialized && company){
       const blank=blankForm(company.defaultVatRate,queryParams);
+      blank.paymentTerms=company.paymentTerms;
       blank.deliveryTerms=company.deliveryTerms;
+      blank.paymentTermsEn=company.paymentTermsEn??'';
       blank.deliveryTermsEn=company.deliveryTermsEn??'';
       const productId=queryParams.get('productId');
       if(productId){api<ProductDetail>(`/products/${productId}`).then(({product,images})=>setForm((current)=>({...blank,warranty:current.warranty,items:[{productId:product.id,imageId:images.find((photo)=>photo.isPrimary)?.id??images[0]?.id??null,displayName:quotationItemTitle(`${product.brand} ${product.model}`,product.targetBodyPart??''),description:'',showDescription:true,quantity:1,unitPrice:String(product.sellingPrice),discount:''}]}))).catch(()=>setForm((current)=>({...blank,warranty:current.warranty})))}
@@ -291,9 +292,9 @@ export function QuotationForm() {
           <Field label={t('Tax calculation')}><select value={form.taxMode} onChange={(e)=>setForm({...form,taxMode:e.target.value as 'EXCLUSIVE'|'INCLUSIVE'})}><option value="EXCLUSIVE">{t('Tax exclusive')}</option><option value="INCLUSIVE">{t('Tax inclusive')}</option></select></Field>
         </div><label className="quotation-check"><input type="checkbox" checked={form.vatEnabled} onChange={(e)=>setForm({...form,vatEnabled:e.target.checked})}/>{t('Apply VAT')}</label><label className="quotation-check"><input type="checkbox" checked={form.whtEnabled} onChange={(e)=>setForm({...form,whtEnabled:e.target.checked})}/>{t('Withholding tax 3% (delivery and installation only)')}</label></section>
         <section className="panel quotation-section"><h2>{t('Terms and notes')}</h2><p className="muted">{t('Write each term in Thai and English. Thai documents print the Thai text, English documents the English text.')}</p>
-          <Field label={t('Deposit term (% of the net payable)')}><input type="number" min="0" max="100" step="0.01" inputMode="decimal" value={form.depositPercent||''} placeholder="0" onChange={(e)=>setForm({...form,depositPercent:Math.min(100,Math.max(0,Number(e.target.value||0)))})}/></Field>
+          <Field label={t('Deposit (% of the net payable)')}><input type="number" min="0" max="100" step="0.01" inputMode="decimal" value={form.depositPercent||''} placeholder="0" onChange={(e)=>setForm({...form,depositPercent:Math.min(100,Math.max(0,Number(e.target.value||0)))})}/></Field>
           {form.depositPercent>0&&<div className="deposit-preview"><span>{t('Deposit due')} ({form.depositPercent}%)</span><strong>{formatCurrency(summary.deposit,form.currency)}</strong></div>}
-          {([['deliveryTerms','deliveryTermsEn','Delivery terms']] as const).map(([thKey,enKey,label])=><BilingualTermField key={thKey} label={label} thai={form[thKey]} english={form[enKey]} onThai={(value)=>setForm({...form,[thKey]:value})} onEnglish={(value)=>setForm({...form,[enKey]:value})}/>)}
+          {([['paymentTerms','paymentTermsEn','Payment terms'],['deliveryTerms','deliveryTermsEn','Delivery terms']] as const).map(([thKey,enKey,label])=><BilingualTermField key={thKey} label={label} thai={form[thKey]} english={form[enKey]} onThai={(value)=>setForm({...form,[thKey]:value})} onEnglish={(value)=>setForm({...form,[enKey]:value})}/>)}
         <WarrantyPicker value={form.warranty} useDefault={!quoteId} onChange={(warranty)=>setForm((current)=>({...current,warranty}))}/>
         <Field label={t('Additional notes')}><textarea rows={3} value={form.notes} onChange={(e)=>setForm({...form,notes:e.target.value})}/></Field>
         <label className="quotation-check"><input type="checkbox" checked={form.showBankAccount} onChange={(e)=>setForm({...form,showBankAccount:e.target.checked})}/>{t('Show bank account name and number on this quotation')}</label>{form.showBankAccount&&<BankAccountSelect value={form.bankAccountId} onChange={(accountId)=>setForm({...form,bankAccountId:accountId})}/>}</section>
@@ -348,7 +349,7 @@ export function QuotationPage() {
       <div className="quotation-facts">{[[t('Customer'),quote.customer.companyName||quote.customer.name],[t('Issue date'),date(quote.issueDate)],[t('Valid until'),date(quote.validUntil)],[t('Sales contact'),quote.salesContactName],[t('Status'),t(quote.status)]].map(([label,value])=><div key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
       <div className="quotation-detail-items"><h3>{t('Products')}</h3>{quote.items.map((item)=><div className="quotation-detail-item" key={item.id}>{item.imageAvailable?<img src={`/api/quotations/${quote.id}/items/${item.id}/image`} alt=""/>:<div className="quotation-image-placeholder"><FileText size={18}/></div>}<div className="grow"><strong>{quotationItemTitle(item.productName,item.specification)}</strong><small>{item.sku}</small><small>{item.quantity} × {formatCurrency(item.unitPrice,quote.currency)}</small>{item.productStatus==='SOLD'||item.productStatus==='RESERVED'?<span className="warning">{t(item.productStatus==='SOLD'?'This product is sold.':'This product is reserved.')}</span>:null}</div><strong>{formatCurrency(item.lineTotal,quote.currency)}</strong></div>)}</div>
       <div className="quotation-detail-totals">{[[t('Subtotal'),quote.subtotal],[t('Special discount'),-quote.discount],[t('Delivery fee'),quote.deliveryFee],[t('Installation fee'),quote.installationFee],[t('Other charges'),quote.otherCharges],...(quote.vatEnabled?[[t('Before tax'),quote.beforeTax] as [string,number],[`${t('VAT')} (${quote.vatRate}%)`,quote.vatAmount] as [string,number]]:[])].map(([label,value])=><div key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value),quote.currency)}</strong></div>)}<div className="quotation-grand-total"><span>{t('Grand total')}</span><strong>{formatCurrency(quote.grandTotal,quote.currency)}</strong></div>{quote.whtEnabled&&<><div><span>{t('Withholding tax')} ({quote.whtRate}%)</span><strong>-{formatCurrency(quote.whtAmount,quote.currency)}</strong></div><div className="quotation-grand-total"><span>{t('Net payable')}</span><strong>{formatCurrency(quote.netPayable,quote.currency)}</strong></div></>}{quote.depositPercent>0&&<div className="quotation-deposit-due"><span>{t('Deposit due')} ({quote.depositPercent}%)</span><strong>{formatCurrency(quote.depositAmount,quote.currency)}</strong></div>}</div>
-      <PaymentInfo company={quote.company} showBank={quote.showBankAccount} terms={{thai:quote.paymentTerms,english:quote.paymentTermsEn}} depositPercent={quote.depositPercent}/>
+      <PaymentInfo company={quote.company} showBank={quote.showBankAccount} terms={{thai:quote.paymentTerms,english:quote.paymentTermsEn}}/>
       <WarrantyInfo warranty={quote.warranty} terms={{thai:quote.warrantyTerms,english:quote.warrantyTermsEn}}/>
       {([['Delivery terms',quote.deliveryTerms,quote.deliveryTermsEn]] as const).map(([label,thai,english])=><BilingualTermText key={label} label={label} thai={thai} english={english}/>)}
       {quote.notes&&<div className="quotation-detail-term"><strong>{t('Additional notes')}</strong><p>{quote.notes}</p></div>}

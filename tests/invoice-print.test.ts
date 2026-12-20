@@ -233,14 +233,17 @@ describe('invoice print layout', () => {
     const html = quotationPrintHtml(quote, {}, fonts, 'en', (v) => v, { title: 'Quotation', englishTitle: 'QUOTATION', secondDateLabel: 'Valid until' });
     expect(html).toContain('Discount / unit');
     expect(html).toContain('50.00'); // 200 over 4 units
-    // Payment terms name the percentage only; the amount sits under the totals, highlighted.
+    // The deposit amount sits under the totals, highlighted; Payment terms are separate free text.
     const totals = /<section class="totals">[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
-    const terms = /<div class="payment-terms">[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
-    expect(terms).toContain('Deposit due (30%)');
-    expect(terms).not.toContain('1,140.00');
+    expect(html).not.toContain('class="payment-terms"');
     const due = /<div class="deposit-due">[\s\S]*?<\/div>/.exec(totals)?.[0] ?? '';
     expect(due).toContain('Deposit due (30%)');
     expect(due).toContain('1,140.00');
+    // Payment terms print the text typed (or defaulted from Settings), whatever the deposit is.
+    const withTerms = quotationPrintHtml({ ...quote, paymentTerms: 'ชำระส่วนที่เหลือก่อนส่งมอบ', paymentTermsEn: 'Balance before delivery' }, {}, fonts, 'en', (v) => v, { title: 'Quotation', englishTitle: 'QUOTATION', secondDateLabel: 'Valid until' });
+    const terms = /<div class="payment-terms">[\s\S]*?<\/div>/.exec(withTerms)?.[0] ?? '';
+    expect(terms).toContain('Balance before delivery');
+    expect(terms).not.toContain('Deposit due');
     const none = quotationPrintHtml({ ...quote, depositPercent: 0, depositAmount: 0 }, {}, fonts, 'en', (v) => v, { title: 'Quotation', englishTitle: 'QUOTATION', secondDateLabel: 'Valid until' });
     expect(none).not.toContain('Deposit due');
   });

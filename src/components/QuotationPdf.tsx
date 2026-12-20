@@ -158,13 +158,15 @@ const styles = StyleSheet.create({
   depositDue: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: 6,
-    marginTop: 4,
-    backgroundColor: '#eef3fb',
-    paddingHorizontal: 8,
+    alignItems: 'flex-end',
+    paddingVertical: 2,
+    paddingLeft: 8,
+    marginTop: 8,
+    borderLeftWidth: 2.5,
+    borderLeftColor: '#165db7',
     color: '#165db7',
     fontWeight: 700,
-    fontSize: 9.5,
+    fontSize: 10.5,
   },
   term: { marginTop: 5, marginBottom: 3 },
   termTitle: {
@@ -244,19 +246,7 @@ export function QuotationDocument({
   const company = quote.company;
   const { title, subtitle } = quotationCompanyNames(company, getLanguage());
   const terms = [
-    [
-      'Payment terms',
-      [
-        quote.paymentTerms,
-        ...(quote.depositAmount > 0
-          ? [
-              `${t('Deposit due')} (${quote.depositPercent}%)`,
-            ]
-          : []),
-      ]
-        .filter(Boolean)
-        .join('\n'),
-    ],
+    ['Payment terms', quote.paymentTerms],
     ['Delivery terms', quote.deliveryTerms],
     ['Warranty terms', quote.warrantyTerms],
     ['Bank details', company.bankDetails],
