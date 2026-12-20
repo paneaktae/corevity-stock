@@ -4775,7 +4775,8 @@ html[data-theme='dark'] .space3d-selected { border-color: #34518f; background: #
 .deposit-preview strong { font-size: 18px; color: var(--brand-blue); font-variant-numeric: tabular-nums; }
 .deposit-preview small { color: var(--muted-text); }
 
-.quotation-deposit-due { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin-top: 12px; padding: 2px 0 2px 12px; border-left: 3px solid var(--brand-blue); color: var(--brand-blue-dark); }
+.quotation-deposit-due { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin-top: 12px; padding: 2px 0 2px 12px; border-left: 3px solid #14a37f; color: #0b7a5c; }
+html[data-theme='dark'] .quotation-deposit-due { border-left-color: #34c79f; color: #6fe0bf; }
 .quotation-detail-totals > div.quotation-deposit-due.quotation-deposit-due { padding: 4px 0 4px 12px; border-bottom: 0; font-size: inherit; }
 .quotation-deposit-due span { font-size: 13px; font-weight: 600; }
 .quotation-deposit-due strong { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
