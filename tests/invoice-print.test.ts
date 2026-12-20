@@ -233,9 +233,13 @@ describe('invoice print layout', () => {
     const html = quotationPrintHtml(quote, {}, fonts, 'en', (v) => v, { title: 'Quotation', englishTitle: 'QUOTATION', secondDateLabel: 'Valid until' });
     expect(html).toContain('Discount / unit');
     expect(html).toContain('50.00'); // 200 over 4 units
-    expect(html).toContain('Deposit due (30%)');
-    expect(html).toContain('1,140.00');
-    expect(html).toContain('2,660.00'); // balance after the deposit
+    // The deposit is the payment term, not another line under the totals.
+    const totals = /<section class="totals">[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
+    const terms = /<div class="payment-terms">[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
+    expect(totals).not.toContain('Deposit due');
+    expect(terms).toContain('Deposit due (30%)');
+    expect(terms).toContain('1,140.00');
+    expect(terms).toContain('2,660.00'); // balance after the deposit
     const none = quotationPrintHtml({ ...quote, depositPercent: 0, depositAmount: 0 }, {}, fonts, 'en', (v) => v, { title: 'Quotation', englishTitle: 'QUOTATION', secondDateLabel: 'Valid until' });
     expect(none).not.toContain('Deposit due');
   });

@@ -1546,7 +1546,7 @@
   "Discount per unit": "ส่วนลดต่อหน่วย",
   "Discount / unit": "ส่วนลด/หน่วย",
   "The discount per unit cannot be more than the unit price.": "ส่วนลดต่อหน่วยต้องไม่เกินราคาต่อหน่วย",
-  "Deposit (% of the net payable)": "ค่ามัดจำ (% ของยอดชำระสุทธิ)",
+  "Deposit term (% of the net payable)": "เงื่อนไขมัดจำ (% ของยอดชำระสุทธิ)",
   "Deposit due": "ค่ามัดจำที่ต้องชำระ",
   "Balance after deposit": "ยอดคงเหลือหลังหักมัดจำ",
   "Show the description on the document": "แสดงรายละเอียดสินค้าในเอกสาร",

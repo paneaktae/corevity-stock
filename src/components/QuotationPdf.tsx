@@ -233,7 +233,20 @@ export function QuotationDocument({
   const company = quote.company;
   const { title, subtitle } = quotationCompanyNames(company, getLanguage());
   const terms = [
-    ['Payment terms', quote.paymentTerms],
+    [
+      'Payment terms',
+      [
+        quote.paymentTerms,
+        ...(quote.depositAmount > 0
+          ? [
+              `${t('Deposit due')} (${quote.depositPercent}%): ${amount(quote.depositAmount, quote.currency)}`,
+              `${t('Balance after deposit')}: ${amount(Math.max(0, Math.round((quote.netPayable - quote.depositAmount) * 100) / 100), quote.currency)}`,
+            ]
+          : []),
+      ]
+        .filter(Boolean)
+        .join('\n'),
+    ],
     ['Delivery terms', quote.deliveryTerms],
     ['Warranty terms', quote.warrantyTerms],
     ['Bank details', company.bankDetails],
@@ -383,18 +396,7 @@ export function QuotationDocument({
               </View>
             </>
           ) : null}
-          {quote.depositAmount > 0 ? (
-            <>
-              <View style={styles.totalLine}>
-                <PText style={styles.totalLabel}>{t('Deposit due')} ({quote.depositPercent}%)</PText>
-                <PText>{amount(quote.depositAmount, quote.currency)}</PText>
-              </View>
-              <View style={styles.totalLine}>
-                <PText style={styles.totalLabel}>{t('Balance after deposit')}</PText>
-                <PText>{amount(Math.max(0, Math.round((quote.netPayable - quote.depositAmount) * 100) / 100), quote.currency)}</PText>
-              </View>
-            </>
-          ) : null}
+
         </View>
         {terms.length ? (
           <PText style={styles.sectionTitle}>{t('Terms')}</PText>
