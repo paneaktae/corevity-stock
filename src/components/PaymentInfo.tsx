@@ -3,27 +3,24 @@ import type { QuotationCompanySnapshot } from '../../shared/quotations';
 import { getLanguage, t } from '../i18n';
 import { BankIcon } from './BankIcon';
 
-const formatMoney = (value: number, currency: string) =>
-  new Intl.NumberFormat('th-TH', { style: 'currency', currency }).format(value);
-
 /** Payment terms together with the bank account chosen for a quotation or invoice. */
 export function PaymentInfo({
   company,
   showBank = true,
   terms,
-  deposit,
+  depositPercent,
 }: {
   company: QuotationCompanySnapshot;
   showBank?: boolean;
   terms: { thai: string; english: string };
-  /** Deposit asked for on a quotation. */
-  deposit?: { percent: number; amount: number; currency: string };
+  /** Deposit percentage asked for on a quotation (the amount is shown with the totals). */
+  depositPercent?: number;
 }) {
   const language = getLanguage() === 'en' ? 'en' : 'th';
   const accountName = (language === 'en' && company.bankDetailsEn) || company.bankDetails || company.bankDetailsEn;
   const bankName = bankNameFor(company.bankName ?? '', language);
   const hasBank = !!(accountName || company.bankAccountNumber);
-  const hasDeposit = !!deposit && deposit.amount > 0;
+  const hasDeposit = !!depositPercent && depositPercent > 0;
   const hasTerms = !!(terms.thai.trim() || terms.english.trim()) || hasDeposit;
   if (!showBank && !hasTerms) return null;
   return (
@@ -49,7 +46,7 @@ export function PaymentInfo({
           <strong>{t('Payment terms')}</strong>
           {terms.thai.trim() && <p lang="th">{terms.thai}</p>}
           {terms.english.trim() && <p lang="en">{terms.english}</p>}
-          {hasDeposit && deposit && <dl className="payment-card-deposit"><dt>{t('Deposit due')} ({deposit.percent}%)</dt><dd>{formatMoney(deposit.amount, deposit.currency)}</dd></dl>}
+          {hasDeposit && <p className="payment-card-deposit">{t('Deposit due')} ({depositPercent}%)</p>}
         </div>
       )}
     </section>

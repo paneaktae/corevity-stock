@@ -155,6 +155,17 @@ const styles = StyleSheet.create({
     fontWeight: 700,
     fontSize: 11,
   },
+  depositDue: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 6,
+    marginTop: 4,
+    backgroundColor: '#eef3fb',
+    paddingHorizontal: 8,
+    color: '#165db7',
+    fontWeight: 700,
+    fontSize: 9.5,
+  },
   term: { marginTop: 5, marginBottom: 3 },
   termTitle: {
     fontSize: 8,
@@ -239,7 +250,7 @@ export function QuotationDocument({
         quote.paymentTerms,
         ...(quote.depositAmount > 0
           ? [
-              `${t('Deposit due')} (${quote.depositPercent}%): ${amount(quote.depositAmount, quote.currency)}`,
+              `${t('Deposit due')} (${quote.depositPercent}%)`,
             ]
           : []),
       ]
@@ -394,6 +405,14 @@ export function QuotationDocument({
                 <PText>{amount(quote.netPayable, quote.currency)}</PText>
               </View>
             </>
+          ) : null}
+          {quote.depositAmount > 0 ? (
+            <View style={styles.depositDue}>
+              <PText>
+                {t('Deposit due')} ({quote.depositPercent}%)
+              </PText>
+              <PText>{amount(quote.depositAmount, quote.currency)}</PText>
+            </View>
           ) : null}
 
         </View>

@@ -4775,6 +4775,6 @@ html[data-theme='dark'] .space3d-selected { border-color: #34518f; background: #
 .deposit-preview strong { font-size: 18px; color: var(--brand-blue); font-variant-numeric: tabular-nums; }
 .deposit-preview small { color: var(--muted-text); }
 
-.payment-card-deposit { display: grid; grid-template-columns: 1fr auto; gap: 4px 16px; margin: 8px 0 0; }
-.payment-card-deposit dt { color: var(--muted-text); }
-.payment-card-deposit dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.payment-card-deposit { margin: 6px 0 0; font-weight: 600; }
+.quotation-deposit-due { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-top: 8px; padding: 10px 13px; border-radius: 9px; background: var(--brand-soft); color: var(--brand-blue-dark); font-weight: 700; }
+.quotation-deposit-due strong { font-size: 16px; font-variant-numeric: tabular-nums; }
