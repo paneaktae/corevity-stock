@@ -7,13 +7,17 @@ import {
   commissionData,
   commissionReceivedInput,
   commissionState,
+  commissionImageLimit,
+  commissionImageMaxBytes,
   type CommissionData,
+  type CommissionImage,
   type CommissionListItem,
   type CommissionNote,
 } from '../shared/commission';
 import { parse, todayBangkok } from './quotations';
+import { attachmentMime } from './finance';
 
-function fail(status: 404 | 422, message: string): never {
+function fail(status: 404 | 409 | 422, message: string): never {
   throw new HTTPException(status, { message });
 }
 
@@ -151,9 +155,16 @@ function toListItem(row: NoteRow): CommissionListItem {
 async function getNote(database: D1Database, noteId: string): Promise<CommissionNote> {
   const row = await database.prepare(`${noteSql} WHERE c.id=?`).bind(noteId).first<NoteRow>();
   if (!row) fail(404, 'Commission note not found.');
+  const images = await database
+    .prepare('SELECT id,file_name,mime_type,file_size,created_by,created_at FROM commission_note_images WHERE note_id=? ORDER BY created_at, id')
+    .bind(noteId)
+    .all<{ id: string; file_name: string; mime_type: string; file_size: number; created_by: string; created_at: string }>();
   return {
     ...toListItem(row),
     data: JSON.parse(row.data) as CommissionData,
+    images: images.results.map((image): CommissionImage => ({
+      id: image.id, fileName: image.file_name, mimeType: image.mime_type, fileSize: image.file_size, createdBy: image.created_by, createdAt: image.created_at,
+    })),
     updatedAt: row.updated_at,
     updatedBy: row.updated_by,
   };
@@ -199,4 +210,60 @@ commissionRoutes.post('/:id/reset', async (c) => {
   if (!invoice) fail(404, 'Invoice not found.');
   await save(c.env.DB, note.id, await figuresFromInvoice(c.env.DB, invoice), false, c.get('email'));
   return c.json(await getNote(c.env.DB, note.id));
+});
+
+/** Attaches a photo (JPEG/PNG/WEBP, max 10 MB, max 5 per note). */
+commissionRoutes.post('/:id/images', async (c) => {
+  const note = await getNote(c.env.DB, c.req.param('id'));
+  const value = (await c.req.formData()).get('file');
+  if (!value || typeof value === 'string') fail(422, 'Choose an image to attach.');
+  const file = value as File;
+  if (!file.size || file.size > commissionImageMaxBytes) fail(422, 'Each image must be 10 MB or smaller.');
+  const bytes = await file.arrayBuffer();
+  const mime = attachmentMime(new Uint8Array(bytes));
+  if (mime !== 'image/jpeg' && mime !== 'image/png' && mime !== 'image/webp') fail(422, 'Only JPEG, PNG and WEBP images can be attached.');
+  if (note.images.length >= commissionImageLimit) fail(409, 'A commission note can have at most 5 images. Remove one first.');
+  const imageId = crypto.randomUUID();
+  const key = `commissions/${note.id}/images/${imageId}`;
+  const fileName = [...file.name].filter((char) => char.charCodeAt(0) >= 32).join('').slice(0, 250) || 'image';
+  const email = c.get('email');
+  const now = new Date().toISOString();
+  await c.env.PRODUCT_IMAGES.put(key, bytes, { httpMetadata: { contentType: mime } });
+  try {
+    await c.env.DB.prepare(
+      'INSERT INTO commission_note_images(id,note_id,r2_key,file_name,mime_type,file_size,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)',
+    ).bind(imageId, note.id, key, fileName, mime, file.size, email, now).run();
+  } catch (error) {
+    await c.env.PRODUCT_IMAGES.delete(key);
+    const message = error instanceof Error ? `${error.message} ${error.cause instanceof Error ? error.cause.message : ''}` : '';
+    if (/image limit/i.test(message)) fail(409, 'A commission note can have at most 5 images. Remove one first.');
+    throw error;
+  }
+  const image: CommissionImage = { id: imageId, fileName, mimeType: mime, fileSize: file.size, createdBy: email, createdAt: now };
+  return c.json(image, 201);
+});
+commissionRoutes.get('/:id/images/:imageId', async (c) => {
+  const image = await c.env.DB.prepare('SELECT r2_key,mime_type,file_name FROM commission_note_images WHERE id=? AND note_id=?')
+    .bind(c.req.param('imageId'), c.req.param('id'))
+    .first<{ r2_key: string; mime_type: string; file_name: string }>();
+  if (!image) fail(404, 'Image not found.');
+  const object = await c.env.PRODUCT_IMAGES.get(image.r2_key);
+  if (!object) fail(404, 'Image file is missing.');
+  return new Response(object.body, {
+    headers: {
+      'Content-Type': image.mime_type,
+      'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(image.file_name)}`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+});
+commissionRoutes.delete('/:id/images/:imageId', async (c) => {
+  const image = await c.env.DB.prepare('SELECT id,r2_key FROM commission_note_images WHERE id=? AND note_id=?')
+    .bind(c.req.param('imageId'), c.req.param('id'))
+    .first<{ id: string; r2_key: string }>();
+  if (!image) fail(404, 'Image not found.');
+  await c.env.DB.prepare('DELETE FROM commission_note_images WHERE id=?').bind(image.id).run();
+  await c.env.PRODUCT_IMAGES.delete(image.r2_key);
+  return c.json({ ok: true });
 });

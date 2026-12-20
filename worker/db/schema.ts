@@ -307,6 +307,16 @@ export const invoiceAttachments = sqliteTable('invoice_attachments', {
   createdBy: text('created_by').notNull(),
   createdAt: text('created_at').notNull(),
 });
+export const commissionNoteImages = sqliteTable('commission_note_images', {
+  id: text('id').primaryKey(),
+  noteId: text('note_id').notNull(),
+  r2Key: text('r2_key').notNull().unique(),
+  fileName: text('file_name').notNull(),
+  mimeType: text('mime_type').notNull(),
+  fileSize: integer('file_size').notNull(),
+  createdBy: text('created_by').notNull(),
+  createdAt: text('created_at').notNull(),
+});
 export const invoiceDeposits = sqliteTable('invoice_deposits', {
   id: text('id').primaryKey(),
   invoiceId: text('invoice_id').notNull(),

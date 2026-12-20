@@ -125,8 +125,13 @@ export type CommissionListItem = {
   /** Days since both paid and fully delivered; set only while PENDING. */
   daysWaiting: number | null;
 };
+export const commissionImageLimit = 5;
+export const commissionImageMaxBytes = 10 * 1024 * 1024;
+export type CommissionImage = { id: string; fileName: string; mimeType: string; fileSize: number; createdBy: string; createdAt: string };
 export type CommissionNote = CommissionListItem & {
   data: CommissionData;
+  /** Photos attached to the note (max {@link commissionImageLimit}). */
+  images: CommissionImage[];
   updatedAt: string;
   updatedBy: string;
 };

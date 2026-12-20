@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { CommissionPendingBar } from '../components/CommissionPendingBar';
-import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, ImagePlus, Plus, Trash2 } from 'lucide-react';
 import {
   calculateCommission,
+  commissionImageLimit,
+  commissionImageMaxBytes,
   commissionStatusLabels,
   commissionStatuses,
   type CommissionData,
@@ -94,6 +96,54 @@ function Amount({ value, onChange, label, allowNegative = false }: { value: numb
   const shown = Number(text || 0) === value ? text : String(value);
   return <input aria-label={label} type="number" inputMode="decimal" step="0.01" min={allowNegative ? undefined : 0} value={shown}
     onChange={(e) => { setText(e.target.value); onChange(Number(e.target.value || 0)); }} />;
+}
+
+/** Photos attached to a commission note (max 5). Saved immediately, independent of the figures form. */
+function CommissionImages({ note, onChange }: { note: CommissionNote; onChange: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const remaining = commissionImageLimit - note.images.length;
+  async function upload(files: FileList | null) {
+    if (!files?.length) return;
+    setError('');
+    const chosen = [...files];
+    if (chosen.length > remaining) { setError(`${t('You can attach up to 5 images per note. Images left:')} ${remaining}`); return; }
+    const tooBig = chosen.find((file) => file.size > commissionImageMaxBytes);
+    if (tooBig) { setError(`${tooBig.name}: ${t('Each image must be 10 MB or smaller.')}`); return; }
+    setBusy(true);
+    try {
+      for (const file of chosen) {
+        const form = new FormData();
+        form.append('file', file);
+        await api(`/commissions/${note.id}/images`, { method: 'POST', body: form });
+      }
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); onChange(); }
+  }
+  async function remove(imageId: string, name: string) {
+    if (!window.confirm(`${name}\n\n${t('Remove this image from the note?')}`)) return;
+    setBusy(true); setError('');
+    try { await api(`/commissions/${note.id}/images/${imageId}`, { method: 'DELETE' }); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); onChange(); }
+  }
+  return <section className="panel quotation-section invoice-slips">
+    <div className="section-heading"><h2>{t('Images')} <small>{note.images.length}/{commissionImageLimit}</small></h2>
+      <label className={`button${busy || remaining <= 0 ? ' disabled' : ''}`}>
+        <ImagePlus size={16} />{busy ? t('Uploading…') : t('Attach images')}
+        <input type="file" hidden multiple accept="image/jpeg,image/png,image/webp" disabled={busy || remaining <= 0} onChange={(e) => { void upload(e.target.files); e.target.value = ''; }} />
+      </label>
+    </div>
+    <ErrorBox message={error} />
+    {note.images.length ? <div className="invoice-slip-grid">{note.images.map((image) => {
+      const url = `/api/commissions/${note.id}/images/${image.id}`;
+      return <div className="invoice-slip" key={image.id}>
+        <a href={url} target="_blank" rel="noreferrer" className="invoice-slip-preview" title={image.fileName}><img src={url} alt={image.fileName} loading="lazy" /></a>
+        <div className="invoice-slip-meta"><strong title={image.fileName}>{image.fileName}</strong></div>
+        <button type="button" className="icon-button danger" aria-label={t('Remove image')} disabled={busy} onClick={() => void remove(image.id, image.fileName)}><Trash2 size={15} /></button>
+      </div>;
+    })}</div> : <p className="muted">{t('No images yet. Attach up to 5 images (JPG, PNG or WEBP, up to 10 MB each).')}</p>}
+  </section>;
 }
 
 export function CommissionPage() {
@@ -189,6 +239,7 @@ export function CommissionPage() {
           {override('Enter the commission myself', 'commissionOverride', totals.commission)}
           <Field label={t('Additional notes')}><textarea rows={3} value={draft.notes} onChange={(e) => change({ notes: e.target.value })} /></Field>
         </section>
+        <CommissionImages note={note} onChange={reload} />
       </div>
       <aside className="panel quotation-summary"><h2>{t('Summary')}</h2>
         {([['Sales (before VAT)', totals.sale], ['Total cost', totals.cost], ['Profit', totals.profit], ['Owner share', totals.ownerShare]] as const).map(([label, value]) =>

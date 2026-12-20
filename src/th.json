@@ -1568,5 +1568,16 @@
   "Total deposits cannot be more than the net payable.": "ยอดมัดจำรวมต้องไม่เกินยอดชำระสุทธิ",
   "Deposit cannot be more than the net payable.": "ยอดมัดจำต้องไม่เกินยอดชำระสุทธิ",
   "Details": "รายละเอียด",
-  "Duration": "ระยะเวลา"
+  "Duration": "ระยะเวลา",
+  "Images": "รูปภาพ",
+  "Attach images": "แนบรูป",
+  "Remove image": "ลบรูป",
+  "Remove this image from the note?": "ลบรูปนี้ออกจาก Commission Note?",
+  "You can attach up to 5 images per note. Images left:": "แนบรูปได้สูงสุด 5 ภาพต่อ Note เหลืออีก:",
+  "Each image must be 10 MB or smaller.": "แต่ละรูปต้องมีขนาดไม่เกิน 10 MB",
+  "No images yet. Attach up to 5 images (JPG, PNG or WEBP, up to 10 MB each).": "ยังไม่มีรูป แนบได้สูงสุด 5 ภาพ (JPG, PNG หรือ WEBP ไม่เกิน 10 MB ต่อภาพ)",
+  "A commission note can have at most 5 images. Remove one first.": "Commission Note แนบรูปได้สูงสุด 5 ภาพ กรุณาลบรูปเดิมก่อน",
+  "Only JPEG, PNG and WEBP images can be attached.": "แนบได้เฉพาะรูป JPEG, PNG และ WEBP",
+  "Choose an image to attach.": "เลือกรูปที่จะแนบ",
+  "Image not found.": "ไม่พบรูปภาพ"
 }

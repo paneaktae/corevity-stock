@@ -3987,6 +3987,35 @@ describe('commission notes', () => {
     return invoice;
   }
 
+  it('attaches up to 5 images to a commission note and rejects other files', async () => {
+    const invoice = await paidInvoice();
+    const notes = await json<{ id: string; invoiceId: string }[]>(await request('/commissions'));
+    const noteId = notes.find((note) => note.invoiceId === invoice.id)!.id;
+    const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]);
+    const pdf = new TextEncoder().encode('%PDF-1.4 x') as Uint8Array<ArrayBuffer>;
+    const upload = (bytes: Uint8Array<ArrayBuffer>, name: string) => {
+      const form = new FormData();
+      form.append('file', new Blob([bytes], { type: 'image/png' }), name);
+      return mf.dispatchFetch(`http://localhost/api/commissions/${noteId}/images`, { method: 'POST', body: form });
+    };
+    expect((await upload(pdf, 'doc.png')).status).toBe(422);
+    const first = await upload(png as Uint8Array<ArrayBuffer>, 'รูป 1.png');
+    expect(first.status).toBe(201);
+    const image = (await first.json()) as { id: string; mimeType: string };
+    expect(image.mimeType).toBe('image/png');
+    for (let i = 2; i <= 5; i += 1) expect((await upload(png as Uint8Array<ArrayBuffer>, `${i}.png`)).status).toBe(201);
+    expect((await upload(png as Uint8Array<ArrayBuffer>, '6.png')).status).toBe(409);
+    const note = await json<{ images: { id: string }[] }>(await request(`/commissions/${noteId}`));
+    expect(note.images).toHaveLength(5);
+    const view = await mf.dispatchFetch(`http://localhost/api/commissions/${noteId}/images/${image.id}`);
+    expect(view.headers.get('Content-Type')).toBe('image/png');
+    expect((await request(`/commissions/${noteId}/images/${image.id}`, 'DELETE')).status).toBe(200);
+    expect((await mf.dispatchFetch(`http://localhost/api/commissions/${noteId}/images/${image.id}`)).status).toBe(404);
+    expect((await upload(png as Uint8Array<ArrayBuffer>, 'again.png')).status).toBe(201);
+    const bucket = await mf.getR2Bucket('PRODUCT_IMAGES');
+    expect(await bucket.head(`commissions/${noteId}/images/${image.id}`)).toBeNull();
+  });
+
   it('creates one note per paid invoice with 15% of the profit, and reports the total', async () => {
     const invoice = await paidInvoice();
     const listed = await json<Note[]>(await request('/commissions'));
