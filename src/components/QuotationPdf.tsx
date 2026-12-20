@@ -240,7 +240,6 @@ export function QuotationDocument({
         ...(quote.depositAmount > 0
           ? [
               `${t('Deposit due')} (${quote.depositPercent}%): ${amount(quote.depositAmount, quote.currency)}`,
-              `${t('Balance after deposit')}: ${amount(Math.max(0, Math.round((quote.netPayable - quote.depositAmount) * 100) / 100), quote.currency)}`,
             ]
           : []),
       ]

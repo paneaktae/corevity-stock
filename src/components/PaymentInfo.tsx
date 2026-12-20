@@ -16,8 +16,8 @@ export function PaymentInfo({
   company: QuotationCompanySnapshot;
   showBank?: boolean;
   terms: { thai: string; english: string };
-  /** Deposit asked for on a quotation, with the balance left after it. */
-  deposit?: { percent: number; amount: number; balance: number; currency: string };
+  /** Deposit asked for on a quotation. */
+  deposit?: { percent: number; amount: number; currency: string };
 }) {
   const language = getLanguage() === 'en' ? 'en' : 'th';
   const accountName = (language === 'en' && company.bankDetailsEn) || company.bankDetails || company.bankDetailsEn;
@@ -49,7 +49,7 @@ export function PaymentInfo({
           <strong>{t('Payment terms')}</strong>
           {terms.thai.trim() && <p lang="th">{terms.thai}</p>}
           {terms.english.trim() && <p lang="en">{terms.english}</p>}
-          {hasDeposit && deposit && <dl className="payment-card-deposit"><dt>{t('Deposit due')} ({deposit.percent}%)</dt><dd>{formatMoney(deposit.amount, deposit.currency)}</dd><dt>{t('Balance after deposit')}</dt><dd>{formatMoney(deposit.balance, deposit.currency)}</dd></dl>}
+          {hasDeposit && deposit && <dl className="payment-card-deposit"><dt>{t('Deposit due')} ({deposit.percent}%)</dt><dd>{formatMoney(deposit.amount, deposit.currency)}</dd></dl>}
         </div>
       )}
     </section>

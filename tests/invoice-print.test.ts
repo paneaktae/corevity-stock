@@ -239,7 +239,7 @@ describe('invoice print layout', () => {
     expect(totals).not.toContain('Deposit due');
     expect(terms).toContain('Deposit due (30%)');
     expect(terms).toContain('1,140.00');
-    expect(terms).toContain('2,660.00'); // balance after the deposit
+    expect(terms).not.toContain('Balance after deposit');
     const none = quotationPrintHtml({ ...quote, depositPercent: 0, depositAmount: 0 }, {}, fonts, 'en', (v) => v, { title: 'Quotation', englishTitle: 'QUOTATION', secondDateLabel: 'Valid until' });
     expect(none).not.toContain('Deposit due');
   });

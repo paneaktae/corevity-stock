@@ -153,10 +153,7 @@ export function quotationPrintHtml(
   // Deposit the customer is asked for (quotations only; an invoice prints what it received).
   const depositRows: [string, number][] =
     (quote.depositAmount ?? 0) > 0
-      ? [
-          [`${t('Deposit due')} (${quote.depositPercent}%)`, quote.depositAmount ?? 0],
-          [t('Balance after deposit'), Math.max(0, Math.round((quote.netPayable - (quote.depositAmount ?? 0)) * 100) / 100)],
-        ]
+      ? [[`${t('Deposit due')} (${quote.depositPercent}%)`, quote.depositAmount ?? 0]]
       : [];
   const totalRows: [string, number][] = [
     ['Subtotal', quote.subtotal],

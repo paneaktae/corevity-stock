@@ -1548,7 +1548,6 @@
   "The discount per unit cannot be more than the unit price.": "ส่วนลดต่อหน่วยต้องไม่เกินราคาต่อหน่วย",
   "Deposit term (% of the net payable)": "เงื่อนไขมัดจำ (% ของยอดชำระสุทธิ)",
   "Deposit due": "ค่ามัดจำที่ต้องชำระ",
-  "Balance after deposit": "ยอดคงเหลือหลังหักมัดจำ",
   "Show the description on the document": "แสดงรายละเอียดสินค้าในเอกสาร",
   "Item discount cannot be more than the line amount (quantity × unit price).": "ส่วนลดรายการต้องไม่เกินยอดของรายการ (จำนวน × ราคาต่อหน่วย)",
   "Edit deposit": "แก้ไขการรับมัดจำ",
