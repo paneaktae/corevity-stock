@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import type { AppEnv, Bindings } from './auth';
+import { isWorkspaceAdmin, type AppEnv, type Bindings } from './auth';
 import { listSalespeople } from './salespeople';
 import { salespersonName } from '../shared/schemas';
 import {
@@ -11,6 +11,9 @@ import {
   commissionState,
   commissionImageLimit,
   commissionImageMaxBytes,
+  commissionPayoutInput,
+  commissionShareAmount,
+  type CommissionPayout,
   type CommissionData,
   type CommissionImage,
   type CommissionListItem,
@@ -20,7 +23,7 @@ import {
 import { parse, todayBangkok } from './quotations';
 import { attachmentMime } from './finance';
 
-function fail(status: 404 | 409 | 422, message: string): never {
+function fail(status: 403 | 404 | 409 | 422, message: string): never {
   throw new HTTPException(status, { message });
 }
 
@@ -126,6 +129,7 @@ type NoteRow = {
   received_date: string | null;
   delivered_date: string | null;
   shares: string | null;
+  payouts: string;
 };
 // Set only when every invoice line is on a delivery note marked DELIVERED.
 const DELIVERED_DATE = `CASE WHEN EXISTS(SELECT 1 FROM invoice_items ii WHERE ii.invoice_id=i.id)
@@ -133,7 +137,8 @@ const DELIVERED_DATE = `CASE WHEN EXISTS(SELECT 1 FROM invoice_items ii WHERE ii
     SELECT 1 FROM delivery_note_items di JOIN delivery_notes d ON d.id=di.delivery_note_id
     WHERE di.invoice_item_id=ii.id AND di.active=1 AND d.status='DELIVERED'))
   THEN (SELECT date(MAX(d.delivered_at), '+7 hours') FROM delivery_notes d WHERE d.invoice_id=i.id AND d.status='DELIVERED') END`;
-const noteSql = `SELECT c.*, i.invoice_number, i.customer_snapshot, ${PAID_DATE} AS paid_date, ${DELIVERED_DATE} AS delivered_date
+const noteSql = `SELECT c.*,
+  (SELECT json_group_array(json_object('email', p.email, 'amount', p.amount_minor / 100.0, 'paidDate', p.paid_date)) FROM commission_payouts p WHERE p.note_id=c.id) AS payouts, i.invoice_number, i.customer_snapshot, ${PAID_DATE} AS paid_date, ${DELIVERED_DATE} AS delivered_date
   FROM commission_notes c JOIN invoices i ON i.id=c.invoice_id`;
 async function currentShares(env: Bindings): Promise<CommissionShare[]> {
   return (await listSalespeople(env)).map((sale) => ({ email: sale.email, name: salespersonName(sale), percent: sale.commissionPercent }));
@@ -154,6 +159,7 @@ function toListItem(row: NoteRow, current: CommissionShare[]): CommissionListIte
     deliveredDate: row.delivered_date,
     receivedDate: row.received_date,
     shares: row.received_date && row.shares ? (JSON.parse(row.shares) as CommissionShare[]) : current,
+    payouts: JSON.parse(row.payouts) as CommissionPayout[],
     ...commissionState(
       { paidDate: row.paid_date, deliveredDate: row.delivered_date, receivedDate: row.received_date, commission: row.commission_minor / 100 },
       todayBangkok(),
@@ -178,6 +184,7 @@ async function getNote(env: Bindings, noteId: string): Promise<CommissionNote> {
     updatedBy: row.updated_by,
   };
 }
+const PAID_NOTE = 'Remove the salesperson payments of this note first.';
 async function save(database: D1Database, noteId: string, data: CommissionData, edited: boolean, email: string) {
   const totals = calculateCommission(data);
   await database
@@ -198,6 +205,7 @@ commissionRoutes.get('/:id', async (c) => c.json(await getNote(c.env, c.req.para
 commissionRoutes.patch('/:id', async (c) => {
   const data = commissionData.parse(await c.req.json());
   const note = await getNote(c.env, c.req.param('id'));
+  if (note.payouts.length) fail(409, PAID_NOTE);
   await save(c.env.DB, note.id, data, true, c.get('email'));
   return c.json(await getNote(c.env, note.id));
 });
@@ -206,6 +214,7 @@ commissionRoutes.post('/:id/received', async (c) => {
   const note = await getNote(c.env, c.req.param('id'));
   if (receivedDate && receivedDate > todayBangkok())
     fail(422, 'The received date cannot be in the future.');
+  if (!receivedDate && note.payouts.length) fail(409, PAID_NOTE);
   // Receiving freezes the shares; correcting the date keeps them.
   const shares = receivedDate ? JSON.stringify(note.shares) : null;
   await c.env.DB.prepare('UPDATE commission_notes SET received_date=?,received_by=?,shares=? WHERE id=?')
@@ -216,6 +225,7 @@ commissionRoutes.post('/:id/received', async (c) => {
 /** Throws away manual edits and reads the figures from the invoice and Inventory again. */
 commissionRoutes.post('/:id/reset', async (c) => {
   const note = await getNote(c.env, c.req.param('id'));
+  if (note.payouts.length) fail(409, PAID_NOTE);
   const invoice = await c.env.DB.prepare(`SELECT ${SOURCE_COLUMNS} FROM invoices i WHERE i.id=?`)
     .bind(note.invoiceId)
     .first<SourceInvoice>();
@@ -277,5 +287,59 @@ commissionRoutes.delete('/:id/images/:imageId', async (c) => {
   if (!image) fail(404, 'Image not found.');
   await c.env.DB.prepare('DELETE FROM commission_note_images WHERE id=?').bind(image.id).run();
   await c.env.PRODUCT_IMAGES.delete(image.r2_key);
+  return c.json({ ok: true });
+});
+
+function requireAdmin(env: Bindings, email: string) {
+  if (!isWorkspaceAdmin(env, email)) fail(403, 'Only the workspace administrator can record salesperson payments.');
+}
+/** Records one salesperson's shares of several received notes as paid, all or nothing. */
+commissionRoutes.post('/payouts', async (c) => {
+  requireAdmin(c.env, c.get('email'));
+  const input = commissionPayoutInput.parse(await c.req.json());
+  if (input.paidDate > todayBangkok()) fail(422, 'The payment date cannot be in the future.');
+  const noteIds = [...new Set(input.noteIds)];
+  const rows = await c.env.DB.prepare(`${noteSql} WHERE c.id IN (SELECT value FROM json_each(?))`)
+    .bind(JSON.stringify(noteIds))
+    .all<NoteRow>();
+  if (rows.results.length !== noteIds.length) fail(404, 'Commission note not found.');
+  const current = await currentShares(c.env);
+  const now = new Date().toISOString();
+  const changed = 'The amounts changed. Refresh and try again.';
+  let total = 0;
+  const statements = rows.results.flatMap((row) => {
+    const note = toListItem(row, current);
+    const share = note.shares.find((item) => item.email === input.email);
+    const amount = share ? Math.round(commissionShareAmount(note.commission, share.percent) * 100) : 0;
+    if (!note.receivedDate || !amount || note.payouts.some((item) => item.email === input.email)) fail(409, changed);
+    total += amount;
+    return [
+      c.env.DB.prepare('UPDATE commission_notes SET shares=COALESCE(shares,?) WHERE id=?').bind(JSON.stringify(note.shares), note.id),
+      c.env.DB.prepare('INSERT INTO commission_payouts(note_id,email,amount_minor,paid_date,created_by,created_at) VALUES(?,?,?,?,?,?)')
+        .bind(note.id, input.email, amount, input.paidDate, c.get('email'), now),
+    ];
+  });
+  if (total !== Math.round(input.expectedTotal * 100)) fail(409, changed);
+  statements.push(
+    c.env.DB.prepare('INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) VALUES(?,?,?,?,?,?,?)')
+      .bind(crypto.randomUUID(), 'salesperson', input.email, 'updated', `Commission paid: ${total / 100} THB for ${noteIds.length} notes`, c.get('email'), now),
+  );
+  try {
+    await c.env.DB.batch(statements);
+  } catch (error) {
+    const message = error instanceof Error ? `${error.message} ${error.cause instanceof Error ? error.cause.message : ''}` : '';
+    if (/UNIQUE|not received/i.test(message)) fail(409, changed);
+    throw error;
+  }
+  return c.json({ ok: true }, 201);
+});
+commissionRoutes.delete('/:id/payouts/:email', async (c) => {
+  requireAdmin(c.env, c.get('email'));
+  const email = c.req.param('email').trim().toLowerCase();
+  const result = await c.env.DB.prepare('DELETE FROM commission_payouts WHERE note_id=? AND email=?').bind(c.req.param('id'), email).run();
+  if (!result.meta.changes) fail(404, 'Payment record not found.');
+  await c.env.DB.prepare('INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) VALUES(?,?,?,?,?,?,?)')
+    .bind(crypto.randomUUID(), 'salesperson', email, 'updated', 'Commission payment record removed', c.get('email'), new Date().toISOString())
+    .run();
   return c.json({ ok: true });
 });

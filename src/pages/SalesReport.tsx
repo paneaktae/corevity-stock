@@ -5,6 +5,7 @@ import type { SalesReport } from '../../shared/sales-report';
 import { quotationItemTitle } from '../../shared/quotations';
 import { useData } from '../lib';
 import { getLanguage, t } from '../i18n';
+import { downloadCsv } from '../csv';
 import { Empty, ErrorBox, Header, Loading } from '../components/ui';
 
 const bangkokToday = () =>
@@ -40,21 +41,6 @@ const shortDate = (value: string) =>
 const monthLabel = (month: string) =>
   new Intl.DateTimeFormat(getLanguage() === 'th' ? 'th-TH' : 'en-GB', { month: 'short', year: '2-digit' }).format(new Date(`${month}-15T12:00:00Z`));
 const profitClass = (value: number) => (value < 0 ? 'report-loss' : 'report-profit');
-
-/** Downloads rows as a UTF-8 CSV that Excel opens with Thai text intact. */
-function downloadCsv(fileName: string, header: string[], rows: (string | number)[][]) {
-  const cell = (value: string | number) => {
-    const text = String(value);
-    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-  };
-  const csv = String.fromCharCode(0xfeff) + [header, ...rows].map((row) => row.map(cell).join(',')).join('\n');
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 export function SalesReportPage() {
   const [preset, setPreset] = useState<Preset>('thisMonth');

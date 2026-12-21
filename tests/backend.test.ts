@@ -9,7 +9,7 @@ import { digest } from '../worker/auth';
 import type { ChatMessage } from '../shared/schemas';
 import type { Quotation } from '../shared/quotations';
 import type { Invoice } from '../shared/invoices';
-import { commissionState } from '../shared/commission';
+import { commissionState, salesCommissionSummary, type CommissionListItem } from '../shared/commission';
 let mf: Miniflare;
 let publicCatalogWorker: {
   fetch: (
@@ -4034,6 +4034,30 @@ describe('commission notes', () => {
     expect((await request(`/commissions/${(await mine()).id}/received`, 'POST', { receivedDate: null })).status).toBe(200);
     expect(percentOf(await mine())).toBe(20);
     expect((await request(path, 'PUT', { percent: 0 })).status).toBe(200);
+  });
+
+  it('pays a salesperson only from received commission and locks the paid note', async () => {
+    const invoice = await paidInvoice();
+    type Paid = CommissionListItem;
+    const email = (await json<{ email: string }[]>(await request('/salespeople')))[0].email;
+    const share = `/salespeople/${encodeURIComponent(email)}/commission`;
+    expect((await request(share, 'PUT', { percent: 10 })).status).toBe(200);
+    const mine = async () => (await json<Paid[]>(await request('/commissions'))).find((note) => note.invoiceId === invoice.id)!;
+    const id = (await mine()).id;
+    const pay = (expectedTotal: number) => request('/commissions/payouts', 'POST', { email, noteIds: [id], paidDate: '2026-01-06', expectedTotal });
+    expect((await pay(15.75)).status).toBe(409);
+    expect((await request(`/commissions/${id}/received`, 'POST', { receivedDate: '2026-01-05' })).status).toBe(200);
+    expect((await pay(99)).status).toBe(409);
+    const results = await Promise.all([pay(15.75), pay(15.75)]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    const person = salesCommissionSummary([await mine()]).people.find((p) => p.email === email)!;
+    expect(person).toMatchObject({ paid: 15.75, ready: 0, waiting: 0, total: 15.75, paidInvoices: 1 });
+    expect((await request(`/commissions/${id}/received`, 'POST', { receivedDate: null })).status).toBe(409);
+    expect((await request(`/commissions/${id}/reset`, 'POST')).status).toBe(409);
+    expect((await request(`/commissions/${id}/payouts/${encodeURIComponent(email)}`, 'DELETE')).status).toBe(200);
+    expect(salesCommissionSummary([await mine()]).ready).toBe(15.75);
+    expect((await request(`/commissions/${id}/received`, 'POST', { receivedDate: null })).status).toBe(200);
+    expect((await request(share, 'PUT', { percent: 0 })).status).toBe(200);
   });
 
   it('creates one note per paid invoice with 15% of the profit, and reports the total', async () => {

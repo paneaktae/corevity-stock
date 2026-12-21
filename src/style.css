@@ -4781,16 +4781,25 @@ html[data-theme='dark'] .quotation-deposit-due { border-left-color: #d9a73a; col
 .quotation-deposit-due span { font-size: 13px; font-weight: 600; }
 .quotation-deposit-due strong { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-.commission-team { margin-bottom: 14px; }
-.commission-team h2 { margin: 0 0 8px; font-size: 16px; }
-.commission-team ul { list-style: none; margin: 0; padding: 0; }
-.commission-team li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
-.commission-team li > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
-.commission-team small { color: var(--muted-text); }
-.commission-team-money { justify-items: end; flex: none; }
-.commission-shares { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; }
-.commission-shares h3 { margin: 0 0 6px; font-size: 14px; }
 .salesperson-commission { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
 .salesperson-commission label { display: grid; gap: 4px; font-size: 12px; }
 .salesperson-commission input { width: 96px; }
 .salesperson-commission-error { flex-basis: 100%; color: #b42318; }
+
+.sales-commission-person { margin-bottom: 14px; }
+.sales-commission-person header { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.sales-commission-person h2 { margin: 0 0 2px; font-size: 17px; overflow-wrap: anywhere; }
+.sales-commission-person small { color: var(--muted-text); }
+.sales-commission-received, .sales-commission-amount { display: grid; justify-items: end; align-content: start; }
+.sales-commission-received span { font-size: 12px; color: var(--muted-text); }
+.sales-commission-received strong { font-size: 24px; }
+.sales-commission-person dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 12px 0; }
+.sales-commission-person dl > div { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.sales-commission-person dt { font-size: 12px; color: var(--muted-text); }
+.sales-commission-person dd { margin: 0; font-weight: 700; font-size: 16px; }
+.sales-commission-person summary { cursor: pointer; margin-top: 10px; }
+.sales-commission-person ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.sales-commission-person li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
+.sales-commission-person li > div:first-child { display: grid; justify-items: start; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.sales-commission-amount { flex: none; gap: 4px; }
+.commission-overview.sales-commission-overview { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }

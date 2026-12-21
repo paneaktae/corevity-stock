@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import {
+  HandCoins,
   LayoutDashboard,
   Dumbbell,
   Users,
@@ -52,6 +53,7 @@ import { QuotationsPage, QuotationForm, QuotationPage } from './pages/Quotations
 import { InvoicesPage, InvoicePage, InvoiceForm, InvoiceCreate } from './pages/Invoices';
 import { DeliveriesPage, DeliveryCreate, DeliveryEdit, DeliveryPage } from './pages/Deliveries';
 import { SalesReportPage } from './pages/SalesReport';
+import { SalesCommissionPage } from './pages/SalesCommission';
 import { CatalogsPage } from './pages/Catalogs';
 import { ExpenseCategoriesPage, ExpenseDetailPage, ExpenseFormPage, ExpensesPage, FinanceOverviewPage } from './pages/Finance';
 import { CalendarPage } from './pages/Calendar';
@@ -64,7 +66,7 @@ import './style.css';
 const MetaPage = lazy(() => import('./pages/Meta').then(module => ({ default: module.MetaPage })));
 const navigationGroups = [
   { label: 'Overview', items: [['/', 'Dashboard', LayoutDashboard]] },
-  { label: 'Finance', items: [['/finance', 'Finance', Wallet], ['/sales-summary', 'Sales summary', BarChart3], ['/commissions', 'Commission notes', ReceiptText], ['/expenses', 'Expenses', ReceiptText]] },
+  { label: 'Finance', items: [['/finance', 'Finance', Wallet], ['/sales-summary', 'Sales summary', BarChart3], ['/commissions', 'Commission notes', ReceiptText], ['/sales-commission', 'Sales commission summary', HandCoins], ['/expenses', 'Expenses', ReceiptText]] },
   { label: 'Products & inventory', items: [['/inventory', 'Inventory', Dumbbell], ['/catalogs', 'Catalogs', Share2], ['/equipment-guide', 'Equipment guide', BookOpenText], ['/space-designer', 'Gym space designer', LayoutGrid]] },
   { label: 'Customers & sales', items: [['/customers', 'Customers', Users], ['/sales', 'Sales', Kanban], ['/quotations', 'Quotations', FileText], ['/invoices', 'Invoices', FileCheck], ['/deliveries', 'Delivery notes', Truck], ['/followups', 'Follow-ups', CalendarClock], ['/calendar', 'Calendar & reminders', CalendarDays]] },
   { label: 'Tools', items: [['/chat', 'Team chat', MessageCircle], ['/catalog-chats', 'Customer chat', MessagesSquare], ['/inbox', 'Email inbox', Mail], ['/ai-search', 'AI product search', Sparkles], ['/news', 'News', Newspaper]] },
@@ -327,6 +329,7 @@ function AppLayout() {
               <Route path="/quotations/:id/edit" element={<QuotationForm />} />
               <Route path="/invoices" element={<InvoicesPage />} />
               <Route path="/sales-summary" element={<SalesReportPage />} />
+              <Route path="/sales-commission" element={<SalesCommissionPage />} />
               <Route path="/commissions" element={<CommissionsPage />} />
               <Route path="/commissions/:id" element={<CommissionPage />} />
               <Route path="/invoices/new" element={<InvoiceCreate />} />

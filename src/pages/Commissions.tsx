@@ -6,7 +6,6 @@ import {
   calculateCommission,
   commissionImageLimit,
   commissionImageMaxBytes,
-  commissionShareAmount,
   commissionStatusLabels,
   commissionStatuses,
   type CommissionData,
@@ -70,7 +69,6 @@ export function CommissionsPage() {
           {months.map((value) => <option key={value} value={value}>{monthName(value)}</option>)}
         </select>
       </div>
-      {rows.length > 0 && <CommissionTeamSummary notes={rows} />}
       {!rows.length ? <Empty title={t('No commission notes match')}><p>{t('Try another status or month.')}</p></Empty> : <ul className="commission-list">
         {rows.map((note) => <li key={note.id}>
           <Link to={`/commissions/${note.id}`}>
@@ -90,39 +88,6 @@ export function CommissionsPage() {
       </ul>}
     </>}
   </>;
-}
-
-/** Each salesperson's share across the listed notes, and what stays with the company. */
-function CommissionTeamSummary({ notes }: { notes: CommissionListItem[] }) {
-  const team = new Map<string, { name: string; percents: Set<number>; amount: number; received: number }>();
-  let commission = 0;
-  let shared = 0;
-  for (const note of notes) {
-    commission += Math.round(note.commission * 100);
-    for (const share of note.shares) {
-      const person = team.get(share.email) ?? { name: share.name, percents: new Set<number>(), amount: 0, received: 0 };
-      const amount = Math.round(commissionShareAmount(note.commission, share.percent) * 100);
-      person.percents.add(share.percent);
-      person.amount += amount;
-      if (note.receivedDate) person.received += amount;
-      shared += amount;
-      team.set(share.email, person);
-    }
-  }
-  return <section className="panel commission-team">
-    <h2>{t('Share per salesperson')}</h2>
-    <ul>
-      {[...team].map(([email, person]) => <li key={email}>
-        <span><strong>{person.name}</strong><small>{[...person.percents].map((p) => `${p}%`).join(' / ')}</small></span>
-        <span className="commission-team-money"><strong>{money(person.amount / 100)}</strong><small>{t('Of which received')} {money(person.received / 100)}</small></span>
-      </li>)}
-      <li className="commission-team-company">
-        <span><strong>{t('Remaining with the company')}</strong></span>
-        <span className="commission-team-money"><strong>{money((commission - shared) / 100)}</strong></span>
-      </li>
-    </ul>
-    {[...team.values()].every((person) => person.amount === 0) && <p className="muted">{t('Set each salesperson’s percentage in Settings.')} <Link className="text-link" to="/settings">{t('Settings')}</Link></p>}
-  </section>;
 }
 
 /** Number inputs keep their text while typing; this is the value used for totals. */
@@ -229,7 +194,8 @@ export function CommissionPage() {
     <Header title={note.noteNumber} subtitle={`${note.customerName} · ${t('Customer paid on')} ${day(note.paidDate)}`} action={<div className="header-actions">
       <Link className="button" to={`/invoices/${note.invoiceId}`}>{note.invoiceNumber}</Link>
     </div>} />
-    <ErrorBox message={actionError} />
+    <ErrorBox message={actionError && t(actionError)} />
+    {note.payouts.length > 0 && <p className="muted">{t('A salesperson has been paid for this note, so its figures are locked.')} <Link className="text-link" to="/sales-commission">{t('Sales commission summary')}</Link></p>}
     {saved && <p className="success-note">{t('Saved.')}</p>}
     <section className="panel commission-receive-panel">
       <div>
@@ -237,7 +203,7 @@ export function CommissionPage() {
         <small>{t('Customer paid on')}: {day(note.paidDate)} · {t('Delivered')}: {note.deliveredDate ? day(note.deliveredDate) : t('not yet')}</small>
       </div>
       {note.receivedDate ? (
-        <button type="button" disabled={busy} onClick={() => setReceived(null)}>{t('Mark as not received')}</button>
+        <button type="button" disabled={busy || note.payouts.length > 0} onClick={() => setReceived(null)}>{t('Mark as not received')}</button>
       ) : (
         <div className="commission-receive">
           <label>{t('Received date')}<input type="date" value={receivedOn} max={today} onChange={(e) => setReceivedOn(e.target.value)} /></label>
@@ -280,14 +246,9 @@ export function CommissionPage() {
         {([['Sales (before VAT)', totals.sale], ['Total cost', totals.cost], ['Profit', totals.profit], ['Owner share', totals.ownerShare]] as const).map(([label, value]) =>
           <div className="quotation-summary-line" key={label}><span>{t(label)}</span><strong>{money(value)}</strong></div>)}
         <div className="quotation-grand-total"><span>{t('Commission')}</span><strong>{money(totals.commission)}</strong></div>
-        <div className="commission-shares">
-          <h3>{t('Share per salesperson')}</h3>
-          {note.shares.map((share) => <div className="quotation-summary-line" key={share.email}><span>{share.name} ({share.percent}%)</span><strong>{money(commissionShareAmount(totals.commission, share.percent))}</strong></div>)}
-          <div className="quotation-summary-line"><span>{t('Remaining with the company')}</span><strong>{money((Math.round(totals.commission * 100) - note.shares.reduce((sum, share) => sum + Math.round(commissionShareAmount(totals.commission, share.percent) * 100), 0)) / 100)}</strong></div>
-        </div>
         <div className="quotation-summary-actions">
-          <button className="primary" disabled={busy}>{busy ? t('Saving…') : t('Save')}</button>
-          <button type="button" disabled={busy} onClick={reset}>{t('Recalculate from invoice')}</button>
+          <button className="primary" disabled={busy || note.payouts.length > 0}>{busy ? t('Saving…') : t('Save')}</button>
+          <button type="button" disabled={busy || note.payouts.length > 0} onClick={reset}>{t('Recalculate from invoice')}</button>
         </div>
         {note.updatedBy && <small>{t('Last edited by')} {note.updatedBy}</small>}
       </aside>

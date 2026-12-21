@@ -124,6 +124,8 @@ export type CommissionListItem = {
   status: CommissionStatus;
   /** Every salesperson's share; frozen once the commission is received. */
   shares: CommissionShare[];
+  /** Shares already paid out to salespeople. */
+  payouts: CommissionPayout[];
   /** Days since both paid and fully delivered; set only while PENDING. */
   daysWaiting: number | null;
 };
@@ -132,6 +134,16 @@ export type CommissionShare = { email: string; name: string; percent: number };
 /** Rounds down to the satang so the shares never exceed the commission. */
 export const commissionShareAmount = (commission: number, percent: number) =>
   Math.floor((Math.round(commission * 100) * Math.round(percent * 100)) / 10000) / 100;
+export type CommissionPayout = { email: string; amount: number; paidDate: string };
+export const commissionPayoutInput = z
+  .object({
+    email: z.string().trim().toLowerCase().max(254),
+    noteIds: z.array(z.string().min(1).max(100)).min(1).max(200),
+    paidDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    /** The total the administrator confirmed; a changed share rejects the payment. */
+    expectedTotal: z.number().finite().positive(),
+  })
+  .strict();
 export const commissionImageLimit = 5;
 export const commissionImageMaxBytes = 10 * 1024 * 1024;
 export type CommissionImage = { id: string; fileName: string; mimeType: string; fileSize: number; createdBy: string; createdAt: string };
@@ -142,3 +154,51 @@ export type CommissionNote = CommissionListItem & {
   updatedAt: string;
   updatedBy: string;
 };
+
+/** PAID to the salesperson; READY when the company has the money; otherwise WAITING. */
+export type SalesCommissionState = 'PAID' | 'READY' | 'WAITING';
+export type SalesCommissionLine = { note: CommissionListItem; percent: number; amount: number; state: SalesCommissionState; paidDate: string | null };
+export type SalesCommissionPerson = {
+  email: string;
+  name: string;
+  percents: number[];
+  total: number;
+  paid: number;
+  ready: number;
+  waiting: number;
+  paidInvoices: number;
+  lines: SalesCommissionLine[];
+};
+
+/** Totals per salesperson, added up in satang. */
+export function salesCommissionSummary(notes: CommissionListItem[]) {
+  const people = new Map<string, SalesCommissionPerson>();
+  const paidNotes = new Set<string>();
+  let commission = 0;
+  let shared = 0;
+  for (const note of notes) {
+    commission += Math.round(note.commission * 100);
+    for (const share of note.shares) {
+      const person = people.get(share.email) ?? { email: share.email, name: share.name, percents: [], total: 0, paid: 0, ready: 0, waiting: 0, paidInvoices: 0, lines: [] };
+      people.set(share.email, person);
+      if (share.percent && !person.percents.includes(share.percent)) person.percents.push(share.percent);
+      const payout = note.payouts.find((item) => item.email === share.email);
+      const amount = payout ? payout.amount : commissionShareAmount(note.commission, share.percent);
+      if (!amount) continue;
+      const state: SalesCommissionState = payout ? 'PAID' : note.receivedDate ? 'READY' : 'WAITING';
+      const key = state === 'PAID' ? 'paid' : state === 'READY' ? 'ready' : 'waiting';
+      const satang = Math.round(amount * 100);
+      person.total += satang;
+      person[key] += satang;
+      shared += satang;
+      if (payout) {
+        person.paidInvoices += 1;
+        paidNotes.add(note.id);
+      }
+      person.lines.push({ note, percent: share.percent, amount, state, paidDate: payout?.paidDate ?? null });
+    }
+  }
+  const list = [...people.values()].map((person) => ({ ...person, total: person.total / 100, paid: person.paid / 100, ready: person.ready / 100, waiting: person.waiting / 100 }));
+  const sum = (key: 'paid' | 'ready' | 'waiting') => list.reduce((total, person) => total + Math.round(person[key] * 100), 0) / 100;
+  return { people: list, paid: sum('paid'), ready: sum('ready'), waiting: sum('waiting'), paidInvoices: paidNotes.size, company: (commission - shared) / 100 };
+}
