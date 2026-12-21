@@ -152,6 +152,8 @@ export function redistributeShares(shares: CommissionShare[], excluded: string[]
   }));
 }
 export const commissionRecipientsInput = z.object({ excluded: z.array(z.string().trim().toLowerCase().max(254)).max(100) }).strict();
+/** What happened to the LINE message about a payment; the payment is recorded either way. */
+export type PayoutNotice = 'SENT' | 'NOT_LINKED' | 'NOT_CONFIGURED' | 'FAILED';
 export type CommissionPayout = { email: string; amount: number; paidDate: string };
 export const commissionPayoutInput = z
   .object({

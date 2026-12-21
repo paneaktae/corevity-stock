@@ -1,3 +1,4 @@
+import { notifyCommissionPayment } from '../worker/commission';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -411,4 +412,20 @@ describe('LINE status and test message', () => {
     expect(body.quota).toEqual({ type: 'limited', limit: 200, used: 37 });
     expect(body.webhookActive).toBe(true);
   });
+});
+
+it('tells a linked salesperson what commission was paid, and reports why when it cannot', async () => {
+  const sent: { to: string; messages: { text: string }[] }[] = [];
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    sent.push(JSON.parse(String(init.body)));
+    return new Response('{}', { status: sent.length > 1 ? 500 : 200 });
+  });
+  const lines = [{ invoiceNumber: 'INV-2026-0001', satang: 873915 }];
+  expect(await notifyCommissionPayment(env, email, '2026-12-21', lines)).toBe('SENT');
+  expect(sent[0].to).toBe(userId);
+  expect(sent[0].messages[0].text).toContain('INV-2026-0001');
+  expect(sent[0].messages[0].text).toContain('8,739.15');
+  expect(await notifyCommissionPayment(env, email, '2026-12-21', lines)).toBe('FAILED');
+  expect(await notifyCommissionPayment(env, 'other@example.test', '2026-12-21', lines)).toBe('NOT_LINKED');
+  expect(await notifyCommissionPayment({ ...env, LINE_CHANNEL_ACCESS_TOKEN: '' }, email, '2026-12-21', lines)).toBe('NOT_CONFIGURED');
 });

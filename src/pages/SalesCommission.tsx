@@ -4,6 +4,7 @@ import { Download } from 'lucide-react';
 import {
   formatPercent,
   salesCommissionSummary,
+  type PayoutNotice,
   type CommissionListItem,
   type SalesCommissionPerson,
   type SalesCommissionState,
@@ -21,6 +22,12 @@ const day = (value: string) =>
 const monthName = (value: string) =>
   new Intl.DateTimeFormat(getLanguage() === 'th' ? 'th-TH' : 'en-GB', { month: 'long', year: 'numeric', timeZone: 'Asia/Bangkok' }).format(new Date(`${value}-15T12:00:00+07:00`));
 
+const noticeLabels: Record<PayoutNotice, string> = {
+  SENT: 'Payment recorded and a LINE message was sent.',
+  NOT_LINKED: 'Payment recorded. No LINE message: this salesperson has not connected LINE.',
+  NOT_CONFIGURED: 'Payment recorded. No LINE message: LINE is not set up.',
+  FAILED: 'Payment recorded, but the LINE message could not be sent. Please tell the salesperson yourself.',
+};
 const stateLabels: Record<SalesCommissionState, string> = {
   PAID: 'Paid to salesperson',
   READY: 'Ready to pay',
@@ -34,10 +41,12 @@ function PersonCard({ person, canPay, onChange }: { person: SalesCommissionPerso
   const [paidDate, setPaidDate] = useState(today);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState<PayoutNotice | null>(null);
   const ready = person.lines.filter((line) => line.state === 'READY');
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
     setError('');
+    setNotice(null);
     try {
       await action();
     } catch (e) {
@@ -48,8 +57,11 @@ function PersonCard({ person, canPay, onChange }: { person: SalesCommissionPerso
     }
   }
   function pay() {
-    if (!window.confirm(`${person.name}\n${t('Record this payment?')} ${money(person.ready)} · ${ready.length} ${t('invoices')}`)) return;
-    void run(() => api('/commissions/payouts', { method: 'POST', body: JSON.stringify({ email: person.email, noteIds: ready.map((line) => line.note.id), paidDate, expectedTotal: person.ready }) }));
+    if (!window.confirm(`${person.name}\n${t('Record this payment and notify by LINE?')} ${money(person.ready)} · ${ready.length} ${t('invoices')}`)) return;
+    void run(async () => {
+      const result = await api<{ notice: PayoutNotice }>('/commissions/payouts', { method: 'POST', body: JSON.stringify({ email: person.email, noteIds: ready.map((line) => line.note.id), paidDate, expectedTotal: person.ready }) });
+      setNotice(result.notice);
+    });
   }
   function undo(noteId: string, invoiceNumber: string) {
     if (!window.confirm(`${person.name} · ${invoiceNumber}\n${t('Remove this payment record?')}`)) return;
@@ -66,6 +78,7 @@ function PersonCard({ person, canPay, onChange }: { person: SalesCommissionPerso
       <div><dt>{t('Waiting for the company to receive')}</dt><dd>{money(person.waiting)}</dd><small>{person.lines.filter((line) => line.state === 'WAITING').length} {t('invoices')}</small></div>
     </dl>
     <ErrorBox message={error} />
+    {notice && <p className={notice === 'SENT' ? 'success-note' : 'muted'} role="status">{t(noticeLabels[notice])}</p>}
     {canPay && ready.length > 0 && <div className="commission-receive">
       <label>{t('Payment date')}<input type="date" value={paidDate} max={today} onChange={(e) => setPaidDate(e.target.value)} /></label>
       <button type="button" className="primary" disabled={busy || !paidDate} onClick={pay}>{t('Mark as paid')} {money(person.ready)}</button>

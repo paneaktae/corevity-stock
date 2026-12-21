@@ -1612,5 +1612,10 @@
   "Locked because the commission is received.": "ล็อกแล้วเพราะบันทึกว่าได้รับค่าคอมแล้ว",
   "Only the workspace administrator can choose who shares a note.": "เฉพาะผู้ดูแลระบบเท่านั้นที่เลือกเซลในใบคอมมิชชั่นได้",
   "Keep at least one salesperson on the note.": "ต้องเลือกเซลอย่างน้อย 1 คน",
-  "Mark the commission as not received before changing who shares it.": "กรุณายกเลิกการรับค่าคอมก่อนเปลี่ยนรายชื่อเซล"
+  "Mark the commission as not received before changing who shares it.": "กรุณายกเลิกการรับค่าคอมก่อนเปลี่ยนรายชื่อเซล",
+  "Payment recorded and a LINE message was sent.": "บันทึกการจ่ายแล้ว และส่งแจ้งเตือน LINE แล้ว",
+  "Payment recorded. No LINE message: this salesperson has not connected LINE.": "บันทึกการจ่ายแล้ว แต่ไม่ได้ส่ง LINE เพราะเซลคนนี้ยังไม่ได้เชื่อมต่อ LINE",
+  "Payment recorded. No LINE message: LINE is not set up.": "บันทึกการจ่ายแล้ว แต่ไม่ได้ส่ง LINE เพราะระบบ LINE ยังไม่ได้ตั้งค่า",
+  "Payment recorded, but the LINE message could not be sent. Please tell the salesperson yourself.": "บันทึกการจ่ายแล้ว แต่ส่ง LINE ไม่สำเร็จ กรุณาแจ้งเซลเอง",
+  "Record this payment and notify by LINE?": "บันทึกการจ่ายนี้และแจ้งเซลทาง LINE?"
 }

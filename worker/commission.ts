@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { isWorkspaceAdmin, type AppEnv, type Bindings } from './auth';
 import { listSalespeople } from './salespeople';
+import { lineConfigured, lineRequest } from './services/line';
 import { salespersonName } from '../shared/schemas';
 import {
   COMMISSION_RATE_PERCENT,
@@ -16,6 +17,7 @@ import {
   redistributeShares,
   commissionShareAmount,
   type CommissionPayout,
+  type PayoutNotice,
   type CommissionData,
   type CommissionImage,
   type CommissionListItem,
@@ -317,6 +319,35 @@ commissionRoutes.delete('/:id/images/:imageId', async (c) => {
 function requireAdmin(env: Bindings, email: string) {
   if (!isWorkspaceAdmin(env, email)) fail(403, 'Only the workspace administrator can record salesperson payments.');
 }
+const baht = (satang: number) => new Intl.NumberFormat('th-TH', { style: 'currency', currency: 'THB' }).format(satang / 100);
+/** Tells the salesperson over LINE what was paid. Never throws: the payment stays recorded. */
+export async function notifyCommissionPayment(
+  env: Bindings,
+  email: string,
+  paidDate: string,
+  lines: { invoiceNumber: string; satang: number }[],
+): Promise<PayoutNotice> {
+  try {
+    if (!lineConfigured(env)) return 'NOT_CONFIGURED';
+    const account = await env.DB.prepare('SELECT line_user_id FROM line_accounts WHERE email=? AND enabled=1')
+      .bind(email)
+      .first<{ line_user_id: string }>();
+    if (!account) return 'NOT_LINKED';
+    const day = new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeZone: 'Asia/Bangkok' }).format(new Date(`${paidDate}T12:00:00+07:00`));
+    const shown = lines.slice(0, 10).map((line) => `• ${line.invoiceNumber}: ${baht(line.satang)}`);
+    if (lines.length > shown.length) shown.push(`และอีก ${lines.length - shown.length} รายการ`);
+    const url = env.APP_URL ? `\nดูรายละเอียด: ${new URL('/sales-commission', env.APP_URL).toString()}` : '';
+    const text = `Corevity แจ้งจ่ายค่าคอมมิชชั่น\nยอดรวม: ${baht(lines.reduce((sum, line) => sum + line.satang, 0))}\nวันที่จ่าย: ${day}\nจาก invoice ${lines.length} ใบ\n${shown.join('\n')}${url}`;
+    const response = await lineRequest(env, 'message/push', {
+      method: 'POST',
+      headers: { 'X-Line-Retry-Key': crypto.randomUUID() },
+      body: JSON.stringify({ to: account.line_user_id, messages: [{ type: 'text', text }] }),
+    });
+    return response.ok ? 'SENT' : 'FAILED';
+  } catch {
+    return 'FAILED';
+  }
+}
 /** Records one salesperson's shares of several received notes as paid, all or nothing. */
 commissionRoutes.post('/payouts', async (c) => {
   requireAdmin(c.env, c.get('email'));
@@ -331,12 +362,14 @@ commissionRoutes.post('/payouts', async (c) => {
   const now = new Date().toISOString();
   const changed = 'The amounts changed. Refresh and try again.';
   let total = 0;
+  const paid: { invoiceNumber: string; satang: number }[] = [];
   const statements = rows.results.flatMap((row) => {
     const note = toListItem(row, current);
     const share = note.shares.find((item) => item.email === input.email);
     const amount = share ? Math.round(commissionShareAmount(note.commission, share.percent) * 100) : 0;
     if (!note.receivedDate || !amount || note.payouts.some((item) => item.email === input.email)) fail(409, changed);
     total += amount;
+    paid.push({ invoiceNumber: note.invoiceNumber, satang: amount });
     return [
       c.env.DB.prepare('UPDATE commission_notes SET shares=COALESCE(shares,?) WHERE id=?').bind(JSON.stringify(note.shares), note.id),
       c.env.DB.prepare('INSERT INTO commission_payouts(note_id,email,amount_minor,paid_date,created_by,created_at) VALUES(?,?,?,?,?,?)')
@@ -355,7 +388,8 @@ commissionRoutes.post('/payouts', async (c) => {
     if (/UNIQUE|not received/i.test(message)) fail(409, changed);
     throw error;
   }
-  return c.json({ ok: true }, 201);
+  const notice = await notifyCommissionPayment(c.env, input.email, input.paidDate, paid);
+  return c.json({ ok: true, notice }, 201);
 });
 commissionRoutes.delete('/:id/payouts/:email', async (c) => {
   requireAdmin(c.env, c.get('email'));
