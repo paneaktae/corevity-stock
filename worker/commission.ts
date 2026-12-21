@@ -12,6 +12,8 @@ import {
   commissionImageLimit,
   commissionImageMaxBytes,
   commissionPayoutInput,
+  commissionRecipientsInput,
+  redistributeShares,
   commissionShareAmount,
   type CommissionPayout,
   type CommissionData,
@@ -130,6 +132,7 @@ type NoteRow = {
   delivered_date: string | null;
   shares: string | null;
   payouts: string;
+  excluded_sales: string;
 };
 // Set only when every invoice line is on a delivery note marked DELIVERED.
 const DELIVERED_DATE = `CASE WHEN EXISTS(SELECT 1 FROM invoice_items ii WHERE ii.invoice_id=i.id)
@@ -145,6 +148,7 @@ async function currentShares(env: Bindings): Promise<CommissionShare[]> {
 }
 function toListItem(row: NoteRow, current: CommissionShare[]): CommissionListItem {
   const customer = parse<{ name?: string; companyName?: string }>(row.customer_snapshot, {});
+  const excluded = JSON.parse(row.excluded_sales) as string[];
   return {
     id: row.id,
     noteNumber: row.note_number,
@@ -158,7 +162,8 @@ function toListItem(row: NoteRow, current: CommissionShare[]): CommissionListIte
     edited: !!row.edited,
     deliveredDate: row.delivered_date,
     receivedDate: row.received_date,
-    shares: row.received_date && row.shares ? (JSON.parse(row.shares) as CommissionShare[]) : current,
+    shares: row.received_date && row.shares ? (JSON.parse(row.shares) as CommissionShare[]) : redistributeShares(current, excluded),
+    excluded,
     payouts: JSON.parse(row.payouts) as CommissionPayout[],
     ...commissionState(
       { paidDate: row.paid_date, deliveredDate: row.delivered_date, receivedDate: row.received_date, commission: row.commission_minor / 100 },
@@ -217,8 +222,27 @@ commissionRoutes.post('/:id/received', async (c) => {
   if (!receivedDate && note.payouts.length) fail(409, PAID_NOTE);
   // Receiving freezes the shares; correcting the date keeps them.
   const shares = receivedDate ? JSON.stringify(note.shares) : null;
-  await c.env.DB.prepare('UPDATE commission_notes SET received_date=?,received_by=?,shares=? WHERE id=?')
-    .bind(receivedDate, receivedDate ? c.get('email') : '', shares, note.id)
+  // Guarded by the selection the shares were worked out from.
+  const updated = await c.env.DB.prepare('UPDATE commission_notes SET received_date=?,received_by=?,shares=? WHERE id=? AND excluded_sales=?')
+    .bind(receivedDate, receivedDate ? c.get('email') : '', shares, note.id, JSON.stringify(note.excluded))
+    .run();
+  if (!updated.meta.changes) fail(409, 'The amounts changed. Refresh and try again.');
+  return c.json(await getNote(c.env, note.id));
+});
+/** Chooses who shares this note; locked once the commission is received. */
+commissionRoutes.put('/:id/recipients', async (c) => {
+  if (!isWorkspaceAdmin(c.env, c.get('email'))) fail(403, 'Only the workspace administrator can choose who shares a note.');
+  const input = commissionRecipientsInput.parse(await c.req.json());
+  const note = await getNote(c.env, c.req.param('id'));
+  const team = (await currentShares(c.env)).filter((share) => share.percent > 0);
+  const excluded = [...new Set(input.excluded)].filter((email) => team.some((share) => share.email === email)).sort();
+  if (team.length && excluded.length >= team.length) fail(422, 'Keep at least one salesperson on the note.');
+  const updated = await c.env.DB.prepare('UPDATE commission_notes SET excluded_sales=? WHERE id=? AND received_date IS NULL')
+    .bind(JSON.stringify(excluded), note.id)
+    .run();
+  if (!updated.meta.changes) fail(409, 'Mark the commission as not received before changing who shares it.');
+  await c.env.DB.prepare('INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) VALUES(?,?,?,?,?,?,?)')
+    .bind(crypto.randomUUID(), 'commission_note', note.id, 'updated', `Salespeople left out: ${excluded.join(', ') || 'none'}`, c.get('email'), new Date().toISOString())
     .run();
   return c.json(await getNote(c.env, note.id));
 });

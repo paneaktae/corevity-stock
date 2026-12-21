@@ -1606,5 +1606,11 @@
   "Only the workspace administrator can record salesperson payments.": "เฉพาะผู้ดูแลระบบเท่านั้นที่บันทึกการจ่ายเซลได้",
   "The payment date cannot be in the future.": "วันที่จ่ายต้องไม่เกินวันนี้",
   "The amounts changed. Refresh and try again.": "ยอดมีการเปลี่ยนแปลง กรุณารีเฟรชแล้วลองใหม่",
-  "Received from": "จาก invoice"
+  "Received from": "จาก invoice",
+  "Salespeople who receive commission": "เซลที่ได้รับค่าคอม",
+  "The share of anyone unticked is split equally between the others.": "% ของคนที่ไม่ได้ติ๊กจะแบ่งให้คนที่เหลือเท่าๆ กัน",
+  "Locked because the commission is received.": "ล็อกแล้วเพราะบันทึกว่าได้รับค่าคอมแล้ว",
+  "Only the workspace administrator can choose who shares a note.": "เฉพาะผู้ดูแลระบบเท่านั้นที่เลือกเซลในใบคอมมิชชั่นได้",
+  "Keep at least one salesperson on the note.": "ต้องเลือกเซลอย่างน้อย 1 คน",
+  "Mark the commission as not received before changing who shares it.": "กรุณายกเลิกการรับค่าคอมก่อนเปลี่ยนรายชื่อเซล"
 }

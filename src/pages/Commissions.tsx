@@ -6,12 +6,15 @@ import {
   calculateCommission,
   commissionImageLimit,
   commissionImageMaxBytes,
+  commissionShareAmount,
+  formatPercent,
   commissionStatusLabels,
   commissionStatuses,
   type CommissionData,
   type CommissionListItem,
   type CommissionNote,
 } from '../../shared/commission';
+import type { Settings } from '../../shared/schemas';
 import { api, useData } from '../lib';
 import { getLanguage, t } from '../i18n';
 import { Empty, ErrorBox, Field, Header, Loading } from '../components/ui';
@@ -88,6 +91,40 @@ export function CommissionsPage() {
       </ul>}
     </>}
   </>;
+}
+
+/** Who shares this note. Saved as soon as a box is ticked; unticked shares are split between the rest. */
+function CommissionRecipients({ note, commission, onChange }: { note: CommissionNote; commission: number; onChange: () => void }) {
+  const canChoose = !!useData<Settings>('/settings').data?.canManageUsers;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const locked = !!note.receivedDate;
+  const included = note.shares.filter((share) => share.percent > 0).length;
+  async function toggle(email: string, include: boolean) {
+    setBusy(true); setError('');
+    const excluded = include ? note.excluded.filter((item) => item !== email) : [...note.excluded, email];
+    try { await api(`/commissions/${note.id}/recipients`, { method: 'PUT', body: JSON.stringify({ excluded }) }); }
+    catch (e) { setError(t((e as Error).message)); }
+    finally { setBusy(false); onChange(); }
+  }
+  return <section className="panel quotation-section"><h2>{t('Salespeople who receive commission')}</h2>
+    <p className="muted">{t('The share of anyone unticked is split equally between the others.')}</p>
+    <ErrorBox message={error} />
+    <ul className="commission-recipients">
+      {note.shares.map((share) => {
+        const out = note.excluded.includes(share.email);
+        const noShare = !out && share.percent === 0;
+        return <li key={share.email}>
+          <label className="quotation-check">
+            <input type="checkbox" checked={!out && !noShare} disabled={busy || locked || !canChoose || noShare || (!out && included <= 1)} onChange={(e) => void toggle(share.email, e.target.checked)} />
+            {share.name}
+          </label>
+          <span><small>{formatPercent(share.percent)}</small><strong>{money(commissionShareAmount(commission, share.percent))}</strong></span>
+        </li>;
+      })}
+    </ul>
+    {locked && <small className="muted">{t('Locked because the commission is received.')}</small>}
+  </section>;
 }
 
 /** Number inputs keep their text while typing; this is the value used for totals. */
@@ -240,6 +277,7 @@ export function CommissionPage() {
           {override('Enter the commission myself', 'commissionOverride', totals.commission)}
           <Field label={t('Additional notes')}><textarea rows={3} value={draft.notes} onChange={(e) => change({ notes: e.target.value })} /></Field>
         </section>
+        <CommissionRecipients note={note} commission={totals.commission} onChange={reload} />
         <CommissionImages note={note} onChange={reload} />
       </div>
       <aside className="panel quotation-summary"><h2>{t('Summary')}</h2>

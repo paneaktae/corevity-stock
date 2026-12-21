@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Download } from 'lucide-react';
 import {
+  formatPercent,
   salesCommissionSummary,
   type CommissionListItem,
   type SalesCommissionPerson,
@@ -56,7 +57,7 @@ function PersonCard({ person, canPay, onChange }: { person: SalesCommissionPerso
   }
   return <section className="panel sales-commission-person">
     <header>
-      <div><h2>{person.name}</h2><small>{t('Commission share (%)')}: {person.percents.map((p) => `${p}%`).join(' / ') || '0%'}</small></div>
+      <div><h2>{person.name}</h2><small>{t('Commission share (%)')}: {[...new Set(person.percents.map(formatPercent))].join(' / ') || '0%'}</small></div>
       <div className="sales-commission-received"><span>{t('Salesperson has received')}</span><strong>{money(person.paid)}</strong><small>{t('Received from')} {person.paidInvoices} {t('invoices')}</small></div>
     </header>
     <dl>
@@ -80,7 +81,7 @@ function PersonCard({ person, canPay, onChange }: { person: SalesCommissionPerso
           </div>
           <div className="sales-commission-amount">
             <strong>{money(line.amount)}</strong>
-            <small>{line.percent}% {t('of')} {money(line.note.commission)}</small>
+            <small>{formatPercent(line.percent)} {t('of')} {money(line.note.commission)}</small>
             {canPay && line.state === 'PAID' && <button type="button" disabled={busy} onClick={() => undo(line.note.id, line.note.invoiceNumber)}>{t('Undo payment')}</button>}
           </div>
         </li>)}
@@ -97,7 +98,7 @@ export function SalesCommissionPage() {
   const summary = salesCommissionSummary((data ?? []).filter((note) => !month || note.paidDate.startsWith(month)));
   const exportCsv = () => downloadCsv(`sales-commission_${month || 'all'}.csv`,
     ['Salesperson', 'Email', 'Invoice', 'Commission note', 'Customer', 'Customer paid', 'Note commission', 'Share %', 'Share amount', 'Status', 'Paid to salesperson'],
-    summary.people.flatMap((person) => person.lines.map((line) => [person.name, person.email, line.note.invoiceNumber, line.note.noteNumber, line.note.customerName, line.note.paidDate, line.note.commission, line.percent, line.amount, line.state, line.paidDate ?? ''])));
+    summary.people.flatMap((person) => person.lines.map((line) => [person.name, person.email, line.note.invoiceNumber, line.note.noteNumber, line.note.customerName, line.note.paidDate, line.note.commission, Math.round(line.percent * 100) / 100, line.amount, line.state, line.paidDate ?? ''])));
   return <>
     <Header title={t('Sales commission summary')} subtitle={t('Each salesperson’s share of the commission notes.')} />
     <ErrorBox message={error} />

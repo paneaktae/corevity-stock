@@ -9,7 +9,7 @@ import { digest } from '../worker/auth';
 import type { ChatMessage } from '../shared/schemas';
 import type { Quotation } from '../shared/quotations';
 import type { Invoice } from '../shared/invoices';
-import { commissionState, salesCommissionSummary, type CommissionListItem } from '../shared/commission';
+import { commissionShareAmount, commissionState, redistributeShares, salesCommissionSummary, type CommissionListItem } from '../shared/commission';
 let mf: Miniflare;
 let publicCatalogWorker: {
   fetch: (
@@ -4057,6 +4057,28 @@ describe('commission notes', () => {
     expect((await request(`/commissions/${id}/payouts/${encodeURIComponent(email)}`, 'DELETE')).status).toBe(200);
     expect(salesCommissionSummary([await mine()]).ready).toBe(15.75);
     expect((await request(`/commissions/${id}/received`, 'POST', { receivedDate: null })).status).toBe(200);
+    expect((await request(share, 'PUT', { percent: 0 })).status).toBe(200);
+  });
+
+  it('splits the share of anyone left out equally between the others', async () => {
+    const team = [['a', 10], ['b', 15], ['c', 5], ['d', 0]].map(([email, percent]) => ({ email: String(email), name: String(email), percent: Number(percent) }));
+    expect(redistributeShares(team, []).map((s) => s.percent)).toEqual([10, 15, 5, 0]);
+    expect(redistributeShares(team, ['c']).map((s) => s.percent)).toEqual([12.5, 17.5, 0, 0]);
+    const uneven = redistributeShares([...team, { email: 'e', name: 'e', percent: 5 }], ['e']);
+    // 5% over three people: never more than the 35% that was shared before.
+    expect(uneven.reduce((sum, s) => sum + commissionShareAmount(1000, s.percent), 0)).toBeCloseTo(349.98, 2);
+
+    const invoice = await paidInvoice();
+    type Item = CommissionListItem;
+    const email = (await json<{ email: string }[]>(await request('/salespeople')))[0].email;
+    const share = `/salespeople/${encodeURIComponent(email)}/commission`;
+    expect((await request(share, 'PUT', { percent: 10 })).status).toBe(200);
+    const id = (await json<Item[]>(await request('/commissions'))).find((note) => note.invoiceId === invoice.id)!.id;
+    const put = (excluded: string[]) => request(`/commissions/${id}/recipients`, 'PUT', { excluded });
+    expect((await put([email])).status).toBe(422);
+    expect((await json<Item>(await put(['nobody@example.test']))).excluded).toEqual([]);
+    expect((await request(`/commissions/${id}/received`, 'POST', { receivedDate: '2026-01-05' })).status).toBe(200);
+    expect((await put([])).status).toBe(409);
     expect((await request(share, 'PUT', { percent: 0 })).status).toBe(200);
   });
 

@@ -124,6 +124,8 @@ export type CommissionListItem = {
   status: CommissionStatus;
   /** Every salesperson's share; frozen once the commission is received. */
   shares: CommissionShare[];
+  /** Salespeople left out of this note. */
+  excluded: string[];
   /** Shares already paid out to salespeople. */
   payouts: CommissionPayout[];
   /** Days since both paid and fully delivered; set only while PENDING. */
@@ -133,7 +135,23 @@ export type CommissionListItem = {
 export type CommissionShare = { email: string; name: string; percent: number };
 /** Rounds down to the satang so the shares never exceed the commission. */
 export const commissionShareAmount = (commission: number, percent: number) =>
-  Math.floor((Math.round(commission * 100) * Math.round(percent * 100)) / 10000) / 100;
+  // The small epsilon absorbs floating point error in uneven percentages such as 5/3.
+  Math.floor((Math.round(commission * 100) * percent) / 100 + 1e-6) / 100;
+export const formatPercent = (percent: number) => `${Math.round(percent * 100) / 100}%`;
+/**
+ * Splits the percentages of the salespeople left out equally between those who stay in.
+ * Only people with a share above 0% take part.
+ */
+export function redistributeShares(shares: CommissionShare[], excluded: string[]): CommissionShare[] {
+  const out = new Set(excluded);
+  const staying = shares.filter((share) => share.percent > 0 && !out.has(share.email)).length;
+  const freed = shares.reduce((sum, share) => sum + (out.has(share.email) ? share.percent : 0), 0);
+  return shares.map((share) => ({
+    ...share,
+    percent: out.has(share.email) ? 0 : share.percent > 0 ? share.percent + freed / staying : 0,
+  }));
+}
+export const commissionRecipientsInput = z.object({ excluded: z.array(z.string().trim().toLowerCase().max(254)).max(100) }).strict();
 export type CommissionPayout = { email: string; amount: number; paidDate: string };
 export const commissionPayoutInput = z
   .object({

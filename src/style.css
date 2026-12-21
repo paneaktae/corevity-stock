@@ -4803,3 +4803,8 @@ html[data-theme='dark'] .quotation-deposit-due { border-left-color: #d9a73a; col
 .sales-commission-person li > div:first-child { display: grid; justify-items: start; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .sales-commission-amount { flex: none; gap: 4px; }
 .commission-overview.sales-commission-overview { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.commission-recipients { list-style: none; margin: 0; padding: 0; }
+.commission-recipients li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.commission-recipients label { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.commission-recipients span { display: flex; gap: 12px; align-items: baseline; flex: none; }
+.commission-recipients small { color: var(--muted-text); }
