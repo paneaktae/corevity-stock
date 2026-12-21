@@ -33,7 +33,7 @@ import { lineRoutes } from './line-routes';
 import { quotationRoutes, quotationSettingsRoutes } from './quotations';
 import { invoiceReminders, invoiceRoutes } from './invoices';
 import { bankAccountRoutes } from './bank-accounts';
-import { commissionRoutes } from './commission';
+import { commissionRoutes, handleCommissionSlipLink } from './commission';
 import { warrantyRoutes } from './warranty';
 import { reportRoutes } from './reports';
 import { deliveryRoutes } from './delivery-notes';
@@ -1624,6 +1624,9 @@ export default {
       return handleLineWebhook(request, env).catch(
         () => new Response('Webhook processing failed', { status: 500 }),
       );
+    }
+    if (new URL(request.url).pathname.startsWith('/api/commission-slip/')) {
+      return handleCommissionSlipLink(request, env).then((response) => response ?? app.fetch(request, env, ctx));
     }
     return app.fetch(request, env, ctx);
   },

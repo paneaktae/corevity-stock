@@ -16,6 +16,9 @@ import {
   commissionRecipientsInput,
   redistributeShares,
   commissionShareAmount,
+  commissionSlipLinkDays,
+  commissionSlipMaxBytes,
+  commissionSlipPreviewMaxBytes,
   type CommissionPayout,
   type PayoutNotice,
   type CommissionData,
@@ -143,7 +146,7 @@ const DELIVERED_DATE = `CASE WHEN EXISTS(SELECT 1 FROM invoice_items ii WHERE ii
     WHERE di.invoice_item_id=ii.id AND di.active=1 AND d.status='DELIVERED'))
   THEN (SELECT date(MAX(d.delivered_at), '+7 hours') FROM delivery_notes d WHERE d.invoice_id=i.id AND d.status='DELIVERED') END`;
 const noteSql = `SELECT c.*,
-  (SELECT json_group_array(json_object('email', p.email, 'amount', p.amount_minor / 100.0, 'paidDate', p.paid_date)) FROM commission_payouts p WHERE p.note_id=c.id) AS payouts, i.invoice_number, i.customer_snapshot, ${PAID_DATE} AS paid_date, ${DELIVERED_DATE} AS delivered_date
+  (SELECT json_group_array(json_object('email', p.email, 'amount', p.amount_minor / 100.0, 'paidDate', p.paid_date, 'slipId', p.slip_id)) FROM commission_payouts p WHERE p.note_id=c.id) AS payouts, i.invoice_number, i.customer_snapshot, ${PAID_DATE} AS paid_date, ${DELIVERED_DATE} AS delivered_date
   FROM commission_notes c JOIN invoices i ON i.id=c.invoice_id`;
 async function currentShares(env: Bindings): Promise<CommissionShare[]> {
   return (await listSalespeople(env)).map((sale) => ({ email: sale.email, name: salespersonName(sale), percent: sale.commissionPercent }));
@@ -207,6 +210,19 @@ commissionRoutes.get('/', async (c) => {
   const rows = await c.env.DB.prepare(`${noteSql} ORDER BY paid_date DESC, c.note_number DESC`).all<NoteRow>();
   const current = await currentShares(c.env);
   return c.json(rows.results.map((row) => toListItem(row, current)));
+});
+/** A slip inside the app: for the administrator and the salesperson it paid. */
+commissionRoutes.get('/slips/:slipId', async (c) => {
+  const slip = await c.env.DB.prepare('SELECT email,r2_key FROM commission_slips WHERE id=?')
+    .bind(c.req.param('slipId'))
+    .first<{ email: string; r2_key: string }>();
+  if (!slip) fail(404, 'Slip not found.');
+  if (!isWorkspaceAdmin(c.env, c.get('email')) && slip.email !== c.get('email').toLowerCase()) fail(403, 'Only the administrator and the paid salesperson can open this slip.');
+  const object = await c.env.PRODUCT_IMAGES.get(slip.r2_key);
+  if (!object) fail(404, 'Slip not found.');
+  return new Response(object.body, {
+    headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' },
+  });
 });
 commissionRoutes.get('/:id', async (c) => c.json(await getNote(c.env, c.req.param('id'))));
 commissionRoutes.patch('/:id', async (c) => {
@@ -326,6 +342,7 @@ export async function notifyCommissionPayment(
   email: string,
   paidDate: string,
   lines: { invoiceNumber: string; satang: number }[],
+  slip?: { originalUrl: string; previewUrl: string },
 ): Promise<PayoutNotice> {
   try {
     if (!lineConfigured(env)) return 'NOT_CONFIGURED';
@@ -341,17 +358,57 @@ export async function notifyCommissionPayment(
     const response = await lineRequest(env, 'message/push', {
       method: 'POST',
       headers: { 'X-Line-Retry-Key': crypto.randomUUID() },
-      body: JSON.stringify({ to: account.line_user_id, messages: [{ type: 'text', text }] }),
+      body: JSON.stringify({ to: account.line_user_id, messages: [
+        { type: 'text', text },
+        ...(slip ? [{ type: 'image', originalContentUrl: slip.originalUrl, previewImageUrl: slip.previewUrl }] : []),
+      ] }),
     });
     return response.ok ? 'SENT' : 'FAILED';
   } catch {
     return 'FAILED';
   }
 }
+type SlipUpload = { full: ArrayBuffer; preview: ArrayBuffer };
+/** The browser sends the slip already converted to JPEG, with a small preview. */
+async function readSlip(form: FormData): Promise<SlipUpload | null> {
+  const full = form.get('slip');
+  if (!full) return null;
+  const preview = form.get('preview');
+  if (typeof full === 'string' || !preview || typeof preview === 'string') fail(422, 'Choose an image of the slip.');
+  const files = [full as File, preview as File];
+  if (files[0].size > commissionSlipMaxBytes || files[1].size > commissionSlipPreviewMaxBytes) fail(422, 'The slip image is too large.');
+  const [fullBytes, previewBytes] = await Promise.all(files.map((file) => file.arrayBuffer()));
+  if ([fullBytes, previewBytes].some((bytes) => attachmentMime(new Uint8Array(bytes)) !== 'image/jpeg')) fail(422, 'Choose an image of the slip.');
+  return { full: fullBytes, preview: previewBytes };
+}
+const SLIP_PATH = '/api/commission-slip/';
+/**
+ * The only way to a slip without signing in: LINE loads the picture from here.
+ * The token is 256 random bits, expires, and dies when the payment is undone.
+ */
+export async function handleCommissionSlipLink(request: Request, env: Bindings): Promise<Response | null> {
+  const url = new URL(request.url);
+  if (!url.pathname.startsWith(SLIP_PATH)) return null;
+  const match = /^([0-9a-f]{64})(-preview)?\.jpg$/.exec(url.pathname.slice(SLIP_PATH.length));
+  const slip =
+    match && (request.method === 'GET' || request.method === 'HEAD')
+      ? await env.DB.prepare('SELECT r2_key,preview_key FROM commission_slips WHERE token=? AND expires_at>?')
+          .bind(match[1], new Date().toISOString())
+          .first<{ r2_key: string; preview_key: string }>()
+      : null;
+  const object = slip ? await env.PRODUCT_IMAGES.get(match![2] ? slip.preview_key : slip.r2_key) : null;
+  if (!object) return new Response('Not found', { status: 404 });
+  return new Response(request.method === 'HEAD' ? null : object.body, {
+    headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex' },
+  });
+}
 /** Records one salesperson's shares of several received notes as paid, all or nothing. */
 commissionRoutes.post('/payouts', async (c) => {
   requireAdmin(c.env, c.get('email'));
-  const input = commissionPayoutInput.parse(await c.req.json());
+  const form = c.req.header('Content-Type')?.startsWith('multipart/form-data') ? await c.req.formData() : null;
+  const input = commissionPayoutInput.parse(form ? JSON.parse(String(form.get('data'))) : await c.req.json());
+  const upload = form ? await readSlip(form) : null;
+  const slipId = upload ? crypto.randomUUID() : null;
   if (input.paidDate > todayBangkok()) fail(422, 'The payment date cannot be in the future.');
   const noteIds = [...new Set(input.noteIds)];
   const rows = await c.env.DB.prepare(`${noteSql} WHERE c.id IN (SELECT value FROM json_each(?))`)
@@ -372,8 +429,8 @@ commissionRoutes.post('/payouts', async (c) => {
     paid.push({ invoiceNumber: note.invoiceNumber, satang: amount });
     return [
       c.env.DB.prepare('UPDATE commission_notes SET shares=COALESCE(shares,?) WHERE id=?').bind(JSON.stringify(note.shares), note.id),
-      c.env.DB.prepare('INSERT INTO commission_payouts(note_id,email,amount_minor,paid_date,created_by,created_at) VALUES(?,?,?,?,?,?)')
-        .bind(note.id, input.email, amount, input.paidDate, c.get('email'), now),
+      c.env.DB.prepare('INSERT INTO commission_payouts(note_id,email,amount_minor,paid_date,created_by,created_at,slip_id) VALUES(?,?,?,?,?,?,?)')
+        .bind(note.id, input.email, amount, input.paidDate, c.get('email'), now, slipId),
     ];
   });
   if (total !== Math.round(input.expectedTotal * 100)) fail(409, changed);
@@ -381,21 +438,45 @@ commissionRoutes.post('/payouts', async (c) => {
     c.env.DB.prepare('INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) VALUES(?,?,?,?,?,?,?)')
       .bind(crypto.randomUUID(), 'salesperson', input.email, 'updated', `Commission paid: ${total / 100} THB for ${noteIds.length} notes`, c.get('email'), now),
   );
+  const token = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  const keys = slipId ? [`commissions/slips/${slipId}/full`, `commissions/slips/${slipId}/preview`] : [];
+  if (upload) {
+    const jpeg = { httpMetadata: { contentType: 'image/jpeg' } };
+    await c.env.PRODUCT_IMAGES.put(keys[0], upload.full, jpeg);
+    await c.env.PRODUCT_IMAGES.put(keys[1], upload.preview, jpeg);
+    // The slip row has to exist before the payments that point at it.
+    statements.unshift(
+      c.env.DB.prepare('INSERT INTO commission_slips(id,email,r2_key,preview_key,token,expires_at,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)')
+        .bind(slipId, input.email, keys[0], keys[1], token, new Date(Date.now() + commissionSlipLinkDays * 86400000).toISOString(), c.get('email'), now),
+    );
+  }
   try {
     await c.env.DB.batch(statements);
   } catch (error) {
+    await Promise.all(keys.map((key) => c.env.PRODUCT_IMAGES.delete(key)));
     const message = error instanceof Error ? `${error.message} ${error.cause instanceof Error ? error.cause.message : ''}` : '';
     if (/UNIQUE|not received/i.test(message)) fail(409, changed);
     throw error;
   }
-  const notice = await notifyCommissionPayment(c.env, input.email, input.paidDate, paid);
+  const link = (suffix: string) => new URL(`${SLIP_PATH}${token}${suffix}.jpg`, c.env.APP_URL).toString();
+  const slip = upload && c.env.APP_URL ? { originalUrl: link(''), previewUrl: link('-preview') } : undefined;
+  const notice = await notifyCommissionPayment(c.env, input.email, input.paidDate, paid, slip);
   return c.json({ ok: true, notice }, 201);
 });
 commissionRoutes.delete('/:id/payouts/:email', async (c) => {
   requireAdmin(c.env, c.get('email'));
   const email = c.req.param('email').trim().toLowerCase();
-  const result = await c.env.DB.prepare('DELETE FROM commission_payouts WHERE note_id=? AND email=?').bind(c.req.param('id'), email).run();
-  if (!result.meta.changes) fail(404, 'Payment record not found.');
+  const removed = await c.env.DB.prepare('DELETE FROM commission_payouts WHERE note_id=? AND email=? RETURNING slip_id')
+    .bind(c.req.param('id'), email)
+    .first<{ slip_id: string | null }>();
+  if (!removed) fail(404, 'Payment record not found.');
+  if (removed.slip_id) {
+    // A slip covers every note paid with it; it goes with the last of them.
+    const slip = await c.env.DB.prepare(
+      'DELETE FROM commission_slips WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM commission_payouts WHERE slip_id=?1) RETURNING r2_key,preview_key',
+    ).bind(removed.slip_id).first<{ r2_key: string; preview_key: string }>();
+    if (slip) await Promise.all([slip.r2_key, slip.preview_key].map((key) => c.env.PRODUCT_IMAGES.delete(key)));
+  }
   await c.env.DB.prepare('INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) VALUES(?,?,?,?,?,?,?)')
     .bind(crypto.randomUUID(), 'salesperson', email, 'updated', 'Commission payment record removed', c.get('email'), new Date().toISOString())
     .run();

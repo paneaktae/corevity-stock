@@ -154,7 +154,12 @@ export function redistributeShares(shares: CommissionShare[], excluded: string[]
 export const commissionRecipientsInput = z.object({ excluded: z.array(z.string().trim().toLowerCase().max(254)).max(100) }).strict();
 /** What happened to the LINE message about a payment; the payment is recorded either way. */
 export type PayoutNotice = 'SENT' | 'NOT_LINKED' | 'NOT_CONFIGURED' | 'FAILED';
-export type CommissionPayout = { email: string; amount: number; paidDate: string };
+export type CommissionPayout = { email: string; amount: number; paidDate: string; slipId: string | null };
+export const commissionSlipMaxBytes = 10 * 1024 * 1024;
+/** LINE's limit for the preview picture. */
+export const commissionSlipPreviewMaxBytes = 1024 * 1024;
+/** How long the link LINE loads a slip from keeps working. */
+export const commissionSlipLinkDays = 30;
 export const commissionPayoutInput = z
   .object({
     email: z.string().trim().toLowerCase().max(254),
@@ -177,7 +182,7 @@ export type CommissionNote = CommissionListItem & {
 
 /** PAID to the salesperson; READY when the company has the money; otherwise WAITING. */
 export type SalesCommissionState = 'PAID' | 'READY' | 'WAITING';
-export type SalesCommissionLine = { note: CommissionListItem; percent: number; amount: number; state: SalesCommissionState; paidDate: string | null };
+export type SalesCommissionLine = { note: CommissionListItem; percent: number; amount: number; state: SalesCommissionState; paidDate: string | null; slipId: string | null };
 export type SalesCommissionPerson = {
   email: string;
   name: string;
@@ -215,7 +220,7 @@ export function salesCommissionSummary(notes: CommissionListItem[]) {
         person.paidInvoices += 1;
         paidNotes.add(note.id);
       }
-      person.lines.push({ note, percent: share.percent, amount, state, paidDate: payout?.paidDate ?? null });
+      person.lines.push({ note, percent: share.percent, amount, state, paidDate: payout?.paidDate ?? null, slipId: payout?.slipId ?? null });
     }
   }
   const list = [...people.values()].map((person) => ({ ...person, total: person.total / 100, paid: person.paid / 100, ready: person.ready / 100, waiting: person.waiting / 100 }));

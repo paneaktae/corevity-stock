@@ -4082,6 +4082,42 @@ describe('commission notes', () => {
     expect((await request(share, 'PUT', { percent: 0 })).status).toBe(200);
   });
 
+  it('keeps a payment slip behind an expiring link that dies with the payment', async () => {
+    const invoice = await paidInvoice();
+    const email = (await json<{ email: string }[]>(await request('/salespeople')))[0].email;
+    const share = `/salespeople/${encodeURIComponent(email)}/commission`;
+    expect((await request(share, 'PUT', { percent: 10 })).status).toBe(200);
+    const id = (await json<CommissionListItem[]>(await request('/commissions'))).find((note) => note.invoiceId === invoice.id)!.id;
+    expect((await request(`/commissions/${id}/received`, 'POST', { receivedDate: '2026-01-05' })).status).toBe(200);
+    const jpeg = new Uint8Array([255, 216, 255, 224, 0, 0, 0, 0]);
+    const pay = (bytes: Uint8Array<ArrayBuffer>) => {
+      const form = new FormData();
+      form.append('data', JSON.stringify({ email, noteIds: [id], paidDate: '2026-01-06', expectedTotal: 15.75 }));
+      form.append('slip', new Blob([bytes]), 'slip.jpg');
+      form.append('preview', new Blob([bytes]), 'preview.jpg');
+      return mf.dispatchFetch('http://localhost/api/commissions/payouts', { method: 'POST', body: form });
+    };
+    expect((await pay(new TextEncoder().encode('<svg>') as Uint8Array<ArrayBuffer>)).status).toBe(422);
+    expect((await pay(jpeg as Uint8Array<ArrayBuffer>)).status).toBe(201);
+    const db = await mf.getD1Database('DB');
+    const slip = (await db.prepare('SELECT id,token FROM commission_slips WHERE email=?').bind(email).first<{ id: string; token: string }>())!;
+    expect(slip.token).toMatch(/^[0-9a-f]{64}$/);
+    const open = (path: string) => mf.dispatchFetch(`http://localhost${path}`);
+    const image = await open(`/api/commission-slip/${slip.token}.jpg`);
+    expect(image.status).toBe(200);
+    expect(image.headers.get('Content-Type')).toBe('image/jpeg');
+    expect((await open(`/api/commission-slip/${slip.token}-preview.jpg`)).status).toBe(200);
+    expect((await open(`/api/commission-slip/${'0'.repeat(64)}.jpg`)).status).toBe(404);
+    expect((await open(`/api/commissions/slips/${slip.id}`)).status).toBe(200);
+    await db.prepare("UPDATE commission_slips SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=?").bind(slip.id).run();
+    expect((await open(`/api/commission-slip/${slip.token}.jpg`)).status).toBe(404);
+    expect((await request(`/commissions/${id}/payouts/${encodeURIComponent(email)}`, 'DELETE')).status).toBe(200);
+    expect((await open(`/api/commissions/slips/${slip.id}`)).status).toBe(404);
+    expect(await (await mf.getR2Bucket('PRODUCT_IMAGES')).head(`commissions/slips/${slip.id}/full`)).toBeNull();
+    expect((await request(`/commissions/${id}/received`, 'POST', { receivedDate: null })).status).toBe(200);
+    expect((await request(share, 'PUT', { percent: 0 })).status).toBe(200);
+  });
+
   it('creates one note per paid invoice with 15% of the profit, and reports the total', async () => {
     const invoice = await paidInvoice();
     const listed = await json<Note[]>(await request('/commissions'));

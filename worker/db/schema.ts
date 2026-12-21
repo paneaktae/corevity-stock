@@ -324,6 +324,17 @@ export const commissionPayouts = sqliteTable('commission_payouts', {
   paidDate: text('paid_date').notNull(),
   createdBy: text('created_by').notNull(),
   createdAt: text('created_at').notNull(),
+  slipId: text('slip_id'),
+});
+export const commissionSlips = sqliteTable('commission_slips', {
+  id: text('id').primaryKey(),
+  email: text('email').notNull(),
+  r2Key: text('r2_key').notNull().unique(),
+  previewKey: text('preview_key').notNull().unique(),
+  token: text('token').notNull().unique(),
+  expiresAt: text('expires_at').notNull(),
+  createdBy: text('created_by').notNull(),
+  createdAt: text('created_at').notNull(),
 });
 export const invoiceDeposits = sqliteTable('invoice_deposits', {
   id: text('id').primaryKey(),

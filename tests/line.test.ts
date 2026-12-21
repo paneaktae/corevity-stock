@@ -425,7 +425,8 @@ it('tells a linked salesperson what commission was paid, and reports why when it
   expect(sent[0].to).toBe(userId);
   expect(sent[0].messages[0].text).toContain('INV-2026-0001');
   expect(sent[0].messages[0].text).toContain('8,739.15');
-  expect(await notifyCommissionPayment(env, email, '2026-12-21', lines)).toBe('FAILED');
+  expect(await notifyCommissionPayment(env, email, '2026-12-21', lines, { originalUrl: 'https://example.test/a.jpg', previewUrl: 'https://example.test/b.jpg' })).toBe('FAILED');
+  expect(sent[1].messages[1]).toEqual({ type: 'image', originalContentUrl: 'https://example.test/a.jpg', previewImageUrl: 'https://example.test/b.jpg' });
   expect(await notifyCommissionPayment(env, 'other@example.test', '2026-12-21', lines)).toBe('NOT_LINKED');
   expect(await notifyCommissionPayment({ ...env, LINE_CHANNEL_ACCESS_TOKEN: '' }, email, '2026-12-21', lines)).toBe('NOT_CONFIGURED');
 });

@@ -35,13 +35,33 @@ const stateLabels: Record<SalesCommissionState, string> = {
 };
 const stateClass: Record<SalesCommissionState, string> = { PAID: 'commission-received', READY: 'commission-pending', WAITING: 'commission-waiting_delivery' };
 
+/** Redraws any picture the browser can read as a JPEG no wider or taller than maxSide. */
+async function toJpeg(file: File, maxSide: number) {
+  const image = await createImageBitmap(file).catch(() => {
+    throw new Error('Choose an image of the slip.');
+  });
+  const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(image.width * scale));
+  canvas.height = Math.max(1, Math.round(image.height * scale));
+  const context = canvas.getContext('2d')!;
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Choose an image of the slip.'))), 'image/jpeg', 0.85));
+}
+
 /** One salesperson: totals, the invoices behind them and, for the administrator, payments. */
-function PersonCard({ person, canPay, onChange }: { person: SalesCommissionPerson; canPay: boolean; onChange: () => void }) {
+function PersonCard({ person, canPay, ownEmail, onChange }: { person: SalesCommissionPerson; canPay: boolean; ownEmail: string; onChange: () => void }) {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date());
   const [paidDate, setPaidDate] = useState(today);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState<PayoutNotice | null>(null);
+  const [slip, setSlip] = useState<File | null>(null);
+  // Changing the key empties the file input after a payment.
+  const [slipInput, setSlipInput] = useState(0);
   const ready = person.lines.filter((line) => line.state === 'READY');
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
@@ -59,7 +79,17 @@ function PersonCard({ person, canPay, onChange }: { person: SalesCommissionPerso
   function pay() {
     if (!window.confirm(`${person.name}\n${t('Record this payment and notify by LINE?')} ${money(person.ready)} · ${ready.length} ${t('invoices')}`)) return;
     void run(async () => {
-      const result = await api<{ notice: PayoutNotice }>('/commissions/payouts', { method: 'POST', body: JSON.stringify({ email: person.email, noteIds: ready.map((line) => line.note.id), paidDate, expectedTotal: person.ready }) });
+      const data = JSON.stringify({ email: person.email, noteIds: ready.map((line) => line.note.id), paidDate, expectedTotal: person.ready });
+      let body: string | FormData = data;
+      if (slip) {
+        body = new FormData();
+        body.append('data', data);
+        body.append('slip', await toJpeg(slip, 2048), 'slip.jpg');
+        body.append('preview', await toJpeg(slip, 480), 'preview.jpg');
+      }
+      const result = await api<{ notice: PayoutNotice }>('/commissions/payouts', { method: 'POST', body });
+      setSlip(null);
+      setSlipInput((value) => value + 1);
       setNotice(result.notice);
     });
   }
@@ -81,6 +111,7 @@ function PersonCard({ person, canPay, onChange }: { person: SalesCommissionPerso
     {notice && <p className={notice === 'SENT' ? 'success-note' : 'muted'} role="status">{t(noticeLabels[notice])}</p>}
     {canPay && ready.length > 0 && <div className="commission-receive">
       <label>{t('Payment date')}<input type="date" value={paidDate} max={today} onChange={(e) => setPaidDate(e.target.value)} /></label>
+      <label>{t('Transfer slip (optional)')}<input key={slipInput} type="file" accept="image/*" disabled={busy} onChange={(e) => setSlip(e.target.files?.[0] ?? null)} /></label>
       <button type="button" className="primary" disabled={busy || !paidDate} onClick={pay}>{t('Mark as paid')} {money(person.ready)}</button>
     </div>}
     {person.lines.length > 0 && <details>
@@ -95,6 +126,7 @@ function PersonCard({ person, canPay, onChange }: { person: SalesCommissionPerso
           <div className="sales-commission-amount">
             <strong>{money(line.amount)}</strong>
             <small>{formatPercent(line.percent)} {t('of')} {money(line.note.commission)}</small>
+            {line.slipId && (canPay || person.email === ownEmail) && <a className="text-link" href={`/api/commissions/slips/${line.slipId}`} target="_blank" rel="noreferrer">{t('View slip')}</a>}
             {canPay && line.state === 'PAID' && <button type="button" disabled={busy} onClick={() => undo(line.note.id, line.note.invoiceNumber)}>{t('Undo payment')}</button>}
           </div>
         </li>)}
@@ -104,7 +136,8 @@ function PersonCard({ person, canPay, onChange }: { person: SalesCommissionPerso
 }
 
 export function SalesCommissionPage() {
-  const { data, error, reload } = useData<CommissionListItem[]>('/commissions');
+  // refresh keeps the cards on screen, so the result of a payment stays visible.
+  const { data, error, refresh } = useData<CommissionListItem[]>('/commissions');
   const settings = useData<Settings>('/settings').data;
   const [month, setMonth] = useState('');
   const months = [...new Set((data ?? []).map((note) => note.paidDate.slice(0, 7)))];
@@ -130,7 +163,7 @@ export function SalesCommissionPage() {
         <article><span>{t('Remaining with the company')}</span><strong>{money(summary.company)}</strong></article>
       </section>
       {summary.people.every((person) => !person.lines.length) && <p className="muted">{t('Set each salesperson’s percentage in Settings.')} <Link className="text-link" to="/settings">{t('Settings')}</Link></p>}
-      {summary.people.map((person) => <PersonCard key={person.email} person={person} canPay={!!settings?.canManageUsers} onChange={reload} />)}
+      {summary.people.map((person) => <PersonCard key={person.email} person={person} canPay={!!settings?.canManageUsers} ownEmail={settings?.userEmail.toLowerCase() ?? ''} onChange={refresh} />)}
     </>}
   </>;
 }
