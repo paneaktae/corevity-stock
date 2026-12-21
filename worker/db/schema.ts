@@ -353,6 +353,7 @@ export const salespeople = sqliteTable('salespeople', {
   phone: text('phone').notNull().default(''),
   signature: text('signature').notNull().default(''),
   updatedAt: text('updated_at').notNull(),
+  commissionBps: integer('commission_bps').notNull().default(0),
 });
 export const chatMessages = sqliteTable('chat_messages', {
   id: integer('id').primaryKey({ autoIncrement: true }),

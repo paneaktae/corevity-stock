@@ -4016,6 +4016,26 @@ describe('commission notes', () => {
     expect(await bucket.head(`commissions/${noteId}/images/${image.id}`)).toBeNull();
   });
 
+  it('splits each note between salespeople by their share and freezes it once received', async () => {
+    const invoice = await paidInvoice();
+    type Shared = { id: string; invoiceId: string; commission: number; shares: { email: string; percent: number }[] };
+    const team = await json<{ email: string }[]>(await request('/salespeople'));
+    const email = team[0].email;
+    const path = `/salespeople/${encodeURIComponent(email)}/commission`;
+    expect((await request(path, 'PUT', { percent: 100.5 })).status).toBe(422);
+    expect((await request(path, 'PUT', { percent: 10 })).status).toBe(200);
+    if (team[1]) expect((await request(`/salespeople/${encodeURIComponent(team[1].email)}/commission`, 'PUT', { percent: 91 })).status).toBe(422);
+    const mine = async () => (await json<Shared[]>(await request('/commissions'))).find((note) => note.invoiceId === invoice.id)!;
+    const percentOf = (note: Shared) => note.shares.find((share) => share.email === email)?.percent;
+    expect(percentOf(await mine())).toBe(10);
+    expect((await request(`/commissions/${(await mine()).id}/received`, 'POST', { receivedDate: '2026-01-05' })).status).toBe(200);
+    expect((await request(path, 'PUT', { percent: 20 })).status).toBe(200);
+    expect(percentOf(await mine())).toBe(10);
+    expect((await request(`/commissions/${(await mine()).id}/received`, 'POST', { receivedDate: null })).status).toBe(200);
+    expect(percentOf(await mine())).toBe(20);
+    expect((await request(path, 'PUT', { percent: 0 })).status).toBe(200);
+  });
+
   it('creates one note per paid invoice with 15% of the profit, and reports the total', async () => {
     const invoice = await paidInvoice();
     const listed = await json<Note[]>(await request('/commissions'));

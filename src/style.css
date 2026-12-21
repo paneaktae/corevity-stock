@@ -4780,3 +4780,17 @@ html[data-theme='dark'] .quotation-deposit-due { border-left-color: #d9a73a; col
 .quotation-detail-totals > div.quotation-deposit-due.quotation-deposit-due { padding: 4px 0 4px 12px; border-bottom: 0; font-size: inherit; }
 .quotation-deposit-due span { font-size: 13px; font-weight: 600; }
 .quotation-deposit-due strong { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.commission-team { margin-bottom: 14px; }
+.commission-team h2 { margin: 0 0 8px; font-size: 16px; }
+.commission-team ul { list-style: none; margin: 0; padding: 0; }
+.commission-team li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
+.commission-team li > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.commission-team small { color: var(--muted-text); }
+.commission-team-money { justify-items: end; flex: none; }
+.commission-shares { border-top: 1px solid var(--border); margin-top: 10px; padding-top: 10px; }
+.commission-shares h3 { margin: 0 0 6px; font-size: 14px; }
+.salesperson-commission { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
+.salesperson-commission label { display: grid; gap: 4px; font-size: 12px; }
+.salesperson-commission input { width: 96px; }
+.salesperson-commission-error { flex-basis: 100%; color: #b42318; }

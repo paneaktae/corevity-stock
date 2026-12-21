@@ -122,9 +122,16 @@ export type CommissionListItem = {
   /** Bangkok date the commission was received; null = not yet. */
   receivedDate: string | null;
   status: CommissionStatus;
+  /** Every salesperson's share; frozen once the commission is received. */
+  shares: CommissionShare[];
   /** Days since both paid and fully delivered; set only while PENDING. */
   daysWaiting: number | null;
 };
+/** A salesperson's percentage of a note's commission. */
+export type CommissionShare = { email: string; name: string; percent: number };
+/** Rounds down to the satang so the shares never exceed the commission. */
+export const commissionShareAmount = (commission: number, percent: number) =>
+  Math.floor((Math.round(commission * 100) * Math.round(percent * 100)) / 10000) / 100;
 export const commissionImageLimit = 5;
 export const commissionImageMaxBytes = 10 * 1024 * 1024;
 export type CommissionImage = { id: string; fileName: string; mimeType: string; fileSize: number; createdBy: string; createdAt: string };

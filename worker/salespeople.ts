@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import type { AppEnv, Bindings } from './auth';
-import { salespersonInput, type Salesperson } from '../shared/schemas';
+import { isWorkspaceAdmin, type AppEnv, type Bindings } from './auth';
+import { salespersonCommissionInput, salespersonInput, type Salesperson } from '../shared/schemas';
 import { signatureInput, type DocumentIssuer } from '../shared/signature';
 import { workspaceSalesEmails } from './services/line';
 
@@ -9,7 +9,7 @@ export async function listSalespeople(env: Bindings): Promise<Salesperson[]> {
   const emails = await workspaceSalesEmails(env);
   if (!emails.length) return [];
   const rows = await env.DB.prepare(
-    'SELECT email,first_name AS firstName,last_name AS lastName,phone FROM salespeople',
+    'SELECT email,first_name AS firstName,last_name AS lastName,phone,commission_bps/100.0 AS commissionPercent FROM salespeople',
   ).all<Omit<Salesperson, 'lineReady'>>();
   const existing = new Set(rows.results.map((r) => r.email));
   const missing = emails.filter((email) => !existing.has(email));
@@ -33,6 +33,7 @@ export async function listSalespeople(env: Bindings): Promise<Salesperson[]> {
       firstName: '',
       lastName: '',
       phone: '',
+      commissionPercent: 0,
       ...rows.results.find((r) => r.email === email),
       lineReady: ready.has(email),
     }))
@@ -93,5 +94,27 @@ salespeopleRoutes.put('/:email', async (c) => {
       now,
     ),
   ]);
+  return c.json({ ok: true });
+});
+// Commission shares are money: only the administrator sets them.
+salespeopleRoutes.put('/:email/commission', async (c) => {
+  if (!isWorkspaceAdmin(c.env, c.get('email')))
+    throw new HTTPException(403, { message: 'Only the workspace administrator can set commission shares.' });
+  const email = c.req.param('email').trim().toLowerCase();
+  const { percent } = salespersonCommissionInput.parse(await c.req.json());
+  const team = (await listSalespeople(c.env)).map((sale) => sale.email);
+  if (!team.includes(email))
+    throw new HTTPException(422, { message: 'This salesperson does not have workspace access.' });
+  const bps = Math.round(percent * 100);
+  // The team's total is checked in the same statement that writes it.
+  const result = await c.env.DB.prepare(
+    `UPDATE salespeople SET commission_bps=?1,updated_at=?2 WHERE email=?3
+     AND ?1 + (SELECT COALESCE(SUM(commission_bps),0) FROM salespeople WHERE email<>?3 AND email IN (SELECT value FROM json_each(?4))) <= 10000`,
+  ).bind(bps, new Date().toISOString(), email, JSON.stringify(team)).run();
+  if (!result.meta.changes)
+    throw new HTTPException(422, { message: 'The commission shares of the whole team cannot exceed 100%.' });
+  await c.env.DB.prepare(
+    'INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) VALUES(?,?,?,?,?,?,?)',
+  ).bind(crypto.randomUUID(), 'salesperson', email, 'updated', `Commission share set to ${percent}%`, c.get('email'), new Date().toISOString()).run();
   return c.json({ ok: true });
 });

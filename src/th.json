@@ -1579,5 +1579,13 @@
   "A commission note can have at most 5 images. Remove one first.": "Commission Note แนบรูปได้สูงสุด 5 ภาพ กรุณาลบรูปเดิมก่อน",
   "Only JPEG, PNG and WEBP images can be attached.": "แนบได้เฉพาะรูป JPEG, PNG และ WEBP",
   "Choose an image to attach.": "เลือกรูปที่จะแนบ",
-  "Image not found.": "ไม่พบรูปภาพ"
+  "Image not found.": "ไม่พบรูปภาพ",
+  "Share per salesperson": "ส่วนแบ่งต่อเซล",
+  "Of which received": "ได้รับแล้ว",
+  "Remaining with the company": "คงเหลือเป็นของบริษัท",
+  "Set each salesperson’s percentage in Settings.": "ตั้ง % ของเซลแต่ละคนได้ที่หน้าตั้งค่า",
+  "Commission share (%)": "ส่วนแบ่งค่าคอม (%)",
+  "Total commission share of the team:": "ส่วนแบ่งค่าคอมรวมของทีม:",
+  "Only the workspace administrator can set commission shares.": "เฉพาะผู้ดูแลระบบเท่านั้นที่ตั้งส่วนแบ่งค่าคอมได้",
+  "The commission shares of the whole team cannot exceed 100%.": "ส่วนแบ่งค่าคอมรวมทั้งทีมต้องไม่เกิน 100%"
 }

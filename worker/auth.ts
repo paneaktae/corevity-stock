@@ -96,3 +96,7 @@ export const auth: MiddlewareHandler<AppEnv> = async (c, next) => {
     401,
   );
 };
+
+/** The single workspace administrator. */
+export const isWorkspaceAdmin = (env: Bindings, email: string) =>
+  email.trim().toLowerCase() === (env.AUTH_ADMIN_EMAIL ?? env.ALLOWED_EMAILS.split(',')[0] ?? '').trim().toLowerCase();

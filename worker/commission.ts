@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import type { AppEnv } from './auth';
+import type { AppEnv, Bindings } from './auth';
+import { listSalespeople } from './salespeople';
+import { salespersonName } from '../shared/schemas';
 import {
   COMMISSION_RATE_PERCENT,
   calculateCommission,
@@ -13,6 +15,7 @@ import {
   type CommissionImage,
   type CommissionListItem,
   type CommissionNote,
+  type CommissionShare,
 } from '../shared/commission';
 import { parse, todayBangkok } from './quotations';
 import { attachmentMime } from './finance';
@@ -122,6 +125,7 @@ type NoteRow = {
   updated_by: string;
   received_date: string | null;
   delivered_date: string | null;
+  shares: string | null;
 };
 // Set only when every invoice line is on a delivery note marked DELIVERED.
 const DELIVERED_DATE = `CASE WHEN EXISTS(SELECT 1 FROM invoice_items ii WHERE ii.invoice_id=i.id)
@@ -131,7 +135,10 @@ const DELIVERED_DATE = `CASE WHEN EXISTS(SELECT 1 FROM invoice_items ii WHERE ii
   THEN (SELECT date(MAX(d.delivered_at), '+7 hours') FROM delivery_notes d WHERE d.invoice_id=i.id AND d.status='DELIVERED') END`;
 const noteSql = `SELECT c.*, i.invoice_number, i.customer_snapshot, ${PAID_DATE} AS paid_date, ${DELIVERED_DATE} AS delivered_date
   FROM commission_notes c JOIN invoices i ON i.id=c.invoice_id`;
-function toListItem(row: NoteRow): CommissionListItem {
+async function currentShares(env: Bindings): Promise<CommissionShare[]> {
+  return (await listSalespeople(env)).map((sale) => ({ email: sale.email, name: salespersonName(sale), percent: sale.commissionPercent }));
+}
+function toListItem(row: NoteRow, current: CommissionShare[]): CommissionListItem {
   const customer = parse<{ name?: string; companyName?: string }>(row.customer_snapshot, {});
   return {
     id: row.id,
@@ -146,13 +153,15 @@ function toListItem(row: NoteRow): CommissionListItem {
     edited: !!row.edited,
     deliveredDate: row.delivered_date,
     receivedDate: row.received_date,
+    shares: row.received_date && row.shares ? (JSON.parse(row.shares) as CommissionShare[]) : current,
     ...commissionState(
       { paidDate: row.paid_date, deliveredDate: row.delivered_date, receivedDate: row.received_date, commission: row.commission_minor / 100 },
       todayBangkok(),
     ),
   };
 }
-async function getNote(database: D1Database, noteId: string): Promise<CommissionNote> {
+async function getNote(env: Bindings, noteId: string): Promise<CommissionNote> {
+  const database = env.DB;
   const row = await database.prepare(`${noteSql} WHERE c.id=?`).bind(noteId).first<NoteRow>();
   if (!row) fail(404, 'Commission note not found.');
   const images = await database
@@ -160,7 +169,7 @@ async function getNote(database: D1Database, noteId: string): Promise<Commission
     .bind(noteId)
     .all<{ id: string; file_name: string; mime_type: string; file_size: number; created_by: string; created_at: string }>();
   return {
-    ...toListItem(row),
+    ...toListItem(row, await currentShares(env)),
     data: JSON.parse(row.data) as CommissionData,
     images: images.results.map((image): CommissionImage => ({
       id: image.id, fileName: image.file_name, mimeType: image.mime_type, fileSize: image.file_size, createdBy: image.created_by, createdAt: image.created_at,
@@ -182,39 +191,42 @@ export const commissionRoutes = new Hono<AppEnv>();
 commissionRoutes.get('/', async (c) => {
   await ensureCommissionNotes(c.env.DB);
   const rows = await c.env.DB.prepare(`${noteSql} ORDER BY paid_date DESC, c.note_number DESC`).all<NoteRow>();
-  return c.json(rows.results.map(toListItem));
+  const current = await currentShares(c.env);
+  return c.json(rows.results.map((row) => toListItem(row, current)));
 });
-commissionRoutes.get('/:id', async (c) => c.json(await getNote(c.env.DB, c.req.param('id'))));
+commissionRoutes.get('/:id', async (c) => c.json(await getNote(c.env, c.req.param('id'))));
 commissionRoutes.patch('/:id', async (c) => {
   const data = commissionData.parse(await c.req.json());
-  const note = await getNote(c.env.DB, c.req.param('id'));
+  const note = await getNote(c.env, c.req.param('id'));
   await save(c.env.DB, note.id, data, true, c.get('email'));
-  return c.json(await getNote(c.env.DB, note.id));
+  return c.json(await getNote(c.env, note.id));
 });
 commissionRoutes.post('/:id/received', async (c) => {
   const { receivedDate } = commissionReceivedInput.parse(await c.req.json());
-  const note = await getNote(c.env.DB, c.req.param('id'));
+  const note = await getNote(c.env, c.req.param('id'));
   if (receivedDate && receivedDate > todayBangkok())
     fail(422, 'The received date cannot be in the future.');
-  await c.env.DB.prepare('UPDATE commission_notes SET received_date=?,received_by=? WHERE id=?')
-    .bind(receivedDate, receivedDate ? c.get('email') : '', note.id)
+  // Receiving freezes the shares; correcting the date keeps them.
+  const shares = receivedDate ? JSON.stringify(note.shares) : null;
+  await c.env.DB.prepare('UPDATE commission_notes SET received_date=?,received_by=?,shares=? WHERE id=?')
+    .bind(receivedDate, receivedDate ? c.get('email') : '', shares, note.id)
     .run();
-  return c.json(await getNote(c.env.DB, note.id));
+  return c.json(await getNote(c.env, note.id));
 });
 /** Throws away manual edits and reads the figures from the invoice and Inventory again. */
 commissionRoutes.post('/:id/reset', async (c) => {
-  const note = await getNote(c.env.DB, c.req.param('id'));
+  const note = await getNote(c.env, c.req.param('id'));
   const invoice = await c.env.DB.prepare(`SELECT ${SOURCE_COLUMNS} FROM invoices i WHERE i.id=?`)
     .bind(note.invoiceId)
     .first<SourceInvoice>();
   if (!invoice) fail(404, 'Invoice not found.');
   await save(c.env.DB, note.id, await figuresFromInvoice(c.env.DB, invoice), false, c.get('email'));
-  return c.json(await getNote(c.env.DB, note.id));
+  return c.json(await getNote(c.env, note.id));
 });
 
 /** Attaches a photo (JPEG/PNG/WEBP, max 10 MB, max 5 per note). */
 commissionRoutes.post('/:id/images', async (c) => {
-  const note = await getNote(c.env.DB, c.req.param('id'));
+  const note = await getNote(c.env, c.req.param('id'));
   const value = (await c.req.formData()).get('file');
   if (!value || typeof value === 'string') fail(422, 'Choose an image to attach.');
   const file = value as File;

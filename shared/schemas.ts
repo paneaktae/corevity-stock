@@ -326,9 +326,16 @@ export const salespersonInput = z
   })
   .strict();
 export type SalespersonInput = z.infer<typeof salespersonInput>;
+export const salespersonCommissionInput = z
+  .object({
+    percent: z.number().min(0).max(100).refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, 'Use at most 2 decimals.'),
+  })
+  .strict();
 export type Salesperson = SalespersonInput & {
   email: string;
   lineReady: boolean;
+  /** Share of every commission note, in percent. */
+  commissionPercent: number;
 };
 export function salespersonName(sale: Salesperson) {
   return (

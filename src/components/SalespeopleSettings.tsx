@@ -86,6 +86,30 @@ function ProfileForm({
     </form>
   );
 }
+/** The administrator's input for a salesperson's share of every commission note. */
+function CommissionShareField({ sale, onSaved }: { sale: Salesperson; onSaved: () => void }) {
+  const [value, setValue] = useState(String(sale.commissionPercent));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await api(`/salespeople/${encodeURIComponent(sale.email)}/commission`, { method: 'PUT', body: JSON.stringify({ percent: Number(value || 0) }) });
+      onSaved();
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <form className="salesperson-commission" onSubmit={(event) => void save(event)}>
+    <label>{t('Commission share (%)')}<input type="number" inputMode="decimal" min={0} max={100} step="0.01" value={value} onChange={(event) => setValue(event.target.value)} /></label>
+    <button disabled={busy || Number(value || 0) === sale.commissionPercent}>{busy ? t('Saving…') : t('Save')}</button>
+    {error && <small role="alert" className="salesperson-commission-error">{t(error)}</small>}
+  </form>;
+}
 export function SalespeopleSettings({ canManageUsers }: { canManageUsers: boolean }) {
   const { data, error, reload } = useData<Salesperson[]>('/salespeople');
   const [editing, setEditing] = useState<string | null>(null);
@@ -147,6 +171,7 @@ export function SalespeopleSettings({ canManageUsers }: { canManageUsers: boolea
           {t('Salesperson saved.')}
         </div>
       )}
+      {data && <p className="muted">{t('Total commission share of the team:')} {Math.round(data.reduce((sum, sale) => sum + sale.commissionPercent * 100, 0)) / 100}% / 100%</p>}
       {!data && !error && <Loading />}
       {data?.map((sale) =>
         editing === sale.email ? (
@@ -166,10 +191,12 @@ export function SalespeopleSettings({ canManageUsers }: { canManageUsers: boolea
               <strong>{salespersonName(sale)}</strong>
               <small>{sale.firstName ? sale.email : t('Name not set')}</small>
               {sale.phone && <small>{sale.phone}</small>}
+              {!canManageUsers && <small>{t('Commission share (%)')}: {sale.commissionPercent}%</small>}
               <small>
                 {t(sale.lineReady ? 'LINE ready' : 'LINE not connected')}
               </small>
             </div>
+            {canManageUsers && <CommissionShareField key={sale.commissionPercent} sale={sale} onSaved={reload} />}
             <button
               onClick={() => {
                 setEditing(sale.email);
