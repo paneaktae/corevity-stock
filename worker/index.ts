@@ -1,3 +1,4 @@
+import { isWorkspaceAdmin } from './auth';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { bodyLimit } from 'hono/body-limit';
@@ -433,7 +434,7 @@ app.get('/api/settings', async (c) => {
     aiConfigured: !!(c.env.AI_API_KEY && c.env.AI_MODEL && c.env.AI_BASE_URL),
     maxUploadMB: Number(c.env.MAX_UPLOAD_MB),
     timezone: c.env.BUSINESS_TIMEZONE,
-    canManageUsers: c.get('email').toLowerCase() === (c.env.AUTH_ADMIN_EMAIL ?? c.env.ALLOWED_EMAILS.split(',')[0] ?? '').trim().toLowerCase(),
+    canManageUsers: isWorkspaceAdmin(c.env, c.get('email')),
   });
 });
 app.patch('/api/settings', async (c) => {

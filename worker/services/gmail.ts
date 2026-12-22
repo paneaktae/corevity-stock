@@ -1,3 +1,4 @@
+import { isWorkspaceAdmin } from '../auth';
 import type { Bindings } from '../auth';
 import { lineConfigured, lineRequest, workspaceSalesEmails } from './line';
 
@@ -1111,8 +1112,7 @@ export async function checkGmailHealth(env: Bindings, time = Date.now()) {
     line_user_id: string;
   }>();
   const members = results.filter((account) => allowed.has(account.email.toLowerCase()));
-  const adminEmail = (env.AUTH_ADMIN_EMAIL ?? '').trim().toLowerCase();
-  const admin = members.filter((account) => account.email.toLowerCase() === adminEmail);
+  const admin = members.filter((account) => isWorkspaceAdmin(env, account.email));
   const recipients = admin.length ? admin : members;
   if (!recipients.length) return false;
   const since = new Intl.DateTimeFormat('th-TH-u-nu-latn', {

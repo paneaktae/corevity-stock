@@ -57,7 +57,7 @@
       "vars": {
         "ENVIRONMENT": "production",
         "APP_URL": "https://management.corevityusedgym.com",
-        "AUTH_ADMIN_EMAIL": "analyziie@gmail.com",
+        "AUTH_ADMIN_EMAIL": "analyziie@gmail.com,vorada.chun@gmail.com",
         "ALLOWED_EMAILS": "analyziie@gmail.com,vorada.chun@gmail.com,ketsalyn.p@gmail.com",
         "AI_MODEL": "gpt-4.1-mini",
         "AI_BASE_URL": "https://api.openai.com/v1",

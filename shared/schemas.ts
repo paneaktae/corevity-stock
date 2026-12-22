@@ -323,6 +323,8 @@ export const salespersonInput = z
     firstName: z.string().trim().min(1).max(100),
     lastName: z.string().trim().min(1).max(100),
     phone: z.string().trim().max(50).default(''),
+    /** Left as it is when not sent. */
+    jobTitle: z.string().trim().max(100).optional(),
   })
   .strict();
 export type SalespersonInput = z.infer<typeof salespersonInput>;
@@ -336,6 +338,8 @@ export type Salesperson = SalespersonInput & {
   lineReady: boolean;
   /** Share of every commission note, in percent. */
   commissionPercent: number;
+  jobTitle?: string;
+  isAdmin: boolean;
 };
 export function salespersonName(sale: Salesperson) {
   return (

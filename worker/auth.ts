@@ -97,6 +97,15 @@ export const auth: MiddlewareHandler<AppEnv> = async (c, next) => {
   );
 };
 
-/** The single workspace administrator. */
-export const isWorkspaceAdmin = (env: Bindings, email: string) =>
-  email.trim().toLowerCase() === (env.AUTH_ADMIN_EMAIL ?? env.ALLOWED_EMAILS.split(',')[0] ?? '').trim().toLowerCase();
+/**
+ * Workspace administrators: AUTH_ADMIN_EMAIL, comma separated. When it is not set
+ * at all, the first allowed email is the administrator.
+ */
+type AdminBindings = { AUTH_ADMIN_EMAIL?: string; ALLOWED_EMAILS?: string };
+export const adminEmails = (env: AdminBindings) =>
+  (env.AUTH_ADMIN_EMAIL ?? (env.ALLOWED_EMAILS ?? '').split(',')[0] ?? '')
+    .split(',')
+    .map((email) => email.trim().toLowerCase())
+    .filter(Boolean);
+export const isWorkspaceAdmin = (env: AdminBindings, email: string) =>
+  adminEmails(env).includes(email.trim().toLowerCase());

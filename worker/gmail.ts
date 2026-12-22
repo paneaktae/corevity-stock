@@ -1,9 +1,10 @@
+import { isWorkspaceAdmin } from './auth';
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import type { AppEnv, Bindings } from './auth';
 import { digest } from './auth';
-import { allowedSales, workspaceSalesEmails } from './services/line';
+import { workspaceSalesEmails } from './services/line';
 import { sessionToken } from './services/meta/oauth';
 import {
   GMAIL_SCOPE,
@@ -30,8 +31,7 @@ async function memberAccess(c: Context<AppEnv>, requireAdmin = false) {
   if (!email) throw new HTTPException(401, { message: 'Please sign in to continue.' });
   if (!(await workspaceSalesEmails(c.env)).includes(email))
     throw new HTTPException(403, { message: 'Email inbox requires active workspace membership.' });
-  const adminEmail = (c.env.AUTH_ADMIN_EMAIL ?? allowedSales(c.env)[0] ?? '').trim().toLowerCase();
-  const admin = Boolean(adminEmail && email === adminEmail);
+  const admin = isWorkspaceAdmin(c.env, email);
   if (requireAdmin && !admin)
     throw new HTTPException(403, { message: 'Only the workspace administrator can manage the Gmail connection.' });
   return { email, admin };

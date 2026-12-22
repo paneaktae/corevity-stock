@@ -1,3 +1,4 @@
+import { isWorkspaceAdmin } from '../worker/auth';
 import { beforeAll, afterAll, describe, it, expect } from 'vitest';
 import { Miniflare, convertV4MiniflareOptions, FormData } from 'miniflare';
 import { build } from 'esbuild';
@@ -4280,5 +4281,18 @@ describe('deposit amount', () => {
     expect(saved.depositAmount).toBe(300);
     const listed = await json<{ id: string; balanceDue: number }[]>(await request('/invoices'));
     expect(listed.find((entry) => entry.id === invoice.id)?.balanceDue).toBe(700);
+  });
+});
+
+describe('workspace administrators', () => {
+  it('accepts several comma separated administrators and nobody else', () => {
+    const env = { AUTH_ADMIN_EMAIL: 'A@example.test, b@example.test', ALLOWED_EMAILS: 'c@example.test' };
+    expect(isWorkspaceAdmin(env, 'a@example.test')).toBe(true);
+    expect(isWorkspaceAdmin(env, 'B@example.test ')).toBe(true);
+    expect(isWorkspaceAdmin(env, 'c@example.test')).toBe(false);
+    expect(isWorkspaceAdmin({ ...env, AUTH_ADMIN_EMAIL: '' }, '')).toBe(false);
+    expect(isWorkspaceAdmin({ ...env, AUTH_ADMIN_EMAIL: '' }, 'c@example.test')).toBe(false);
+    expect(isWorkspaceAdmin({ ALLOWED_EMAILS: 'c@example.test,d@example.test' }, 'c@example.test')).toBe(true);
+    expect(isWorkspaceAdmin({ ALLOWED_EMAILS: 'c@example.test,d@example.test' }, 'd@example.test')).toBe(false);
   });
 });

@@ -1622,5 +1622,7 @@
   "View slip": "ดูสลิป",
   "Choose an image of the slip.": "กรุณาเลือกไฟล์รูปภาพสลิป",
   "The slip image is too large.": "รูปสลิปมีขนาดใหญ่เกินไป",
-  "Only the administrator and the paid salesperson can open this slip.": "เปิดสลิปได้เฉพาะผู้ดูแลระบบและเซลที่ได้รับเงิน"
+  "Only the administrator and the paid salesperson can open this slip.": "เปิดสลิปได้เฉพาะผู้ดูแลระบบและเซลที่ได้รับเงิน",
+  "Job title": "ตำแหน่งงาน",
+  "Administrator": "ผู้ดูแลระบบ"
 }

@@ -9,8 +9,8 @@ export async function listSalespeople(env: Bindings): Promise<Salesperson[]> {
   const emails = await workspaceSalesEmails(env);
   if (!emails.length) return [];
   const rows = await env.DB.prepare(
-    'SELECT email,first_name AS firstName,last_name AS lastName,phone,commission_bps/100.0 AS commissionPercent FROM salespeople',
-  ).all<Omit<Salesperson, 'lineReady'>>();
+    'SELECT email,first_name AS firstName,last_name AS lastName,phone,commission_bps/100.0 AS commissionPercent,job_title AS jobTitle FROM salespeople',
+  ).all<Omit<Salesperson, 'lineReady' | 'isAdmin'>>();
   const existing = new Set(rows.results.map((r) => r.email));
   const missing = emails.filter((email) => !existing.has(email));
   if (missing.length) {
@@ -34,8 +34,10 @@ export async function listSalespeople(env: Bindings): Promise<Salesperson[]> {
       lastName: '',
       phone: '',
       commissionPercent: 0,
+      jobTitle: '',
       ...rows.results.find((r) => r.email === email),
       lineReady: ready.has(email),
+      isAdmin: isWorkspaceAdmin(env, email),
     }))
     .sort((a, b) =>
       (a.firstName || a.email).localeCompare(b.firstName || b.email, 'th'),
@@ -80,8 +82,8 @@ salespeopleRoutes.put('/:email', async (c) => {
   const now = new Date().toISOString();
   await c.env.DB.batch([
     c.env.DB.prepare(
-      'INSERT INTO salespeople(email,first_name,last_name,phone,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(email) DO UPDATE SET first_name=excluded.first_name,last_name=excluded.last_name,phone=excluded.phone,updated_at=excluded.updated_at',
-    ).bind(email, data.firstName, data.lastName, data.phone, now),
+      'INSERT INTO salespeople(email,first_name,last_name,phone,updated_at,job_title) VALUES(?1,?2,?3,?4,?5,COALESCE(?6,\'\')) ON CONFLICT(email) DO UPDATE SET first_name=excluded.first_name,last_name=excluded.last_name,phone=excluded.phone,updated_at=excluded.updated_at,job_title=COALESCE(?6,job_title)',
+    ).bind(email, data.firstName, data.lastName, data.phone, now, data.jobTitle ?? null),
     c.env.DB.prepare(
       'INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) VALUES(?,?,?,?,?,?,?)',
     ).bind(

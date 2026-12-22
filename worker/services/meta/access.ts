@@ -1,7 +1,8 @@
+import { isWorkspaceAdmin } from '../../auth';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { AppEnv } from '../../auth';
-import { workspaceSalesEmails, allowedSales } from '../line';
+import { workspaceSalesEmails } from '../line';
 
 export async function metaAccess(c: Context<AppEnv>, requireAdmin = false) {
   const email = c.get('email').trim().toLowerCase();
@@ -12,10 +13,7 @@ export async function metaAccess(c: Context<AppEnv>, requireAdmin = false) {
     throw new HTTPException(403, {
       message: 'Meta integration requires active workspace membership.',
     });
-  const adminEmail = (c.env.AUTH_ADMIN_EMAIL ?? allowedSales(c.env)[0] ?? '')
-    .trim()
-    .toLowerCase();
-  const admin = Boolean(adminEmail && email === adminEmail);
+  const admin = isWorkspaceAdmin(c.env, email);
   if (requireAdmin && !admin)
     throw new HTTPException(403, {
       message: 'Only the workspace administrator can manage Meta integration.',

@@ -3,7 +3,7 @@ import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import type { AppEnv } from './auth';
-import { digest } from './auth';
+import { digest, isWorkspaceAdmin } from './auth';
 import { allowedSales } from './services/line';
 
 export const passwordAuthRoutes = new Hono<AppEnv>();
@@ -21,8 +21,7 @@ async function allowedEmails(env: AppEnv['Bindings']) {
 }
 
 function requireWorkspaceAdmin(c: Context<AppEnv>) {
-  const admin = (c.env.AUTH_ADMIN_EMAIL ?? allowedSales(c.env)[0] ?? '').toLowerCase();
-  if (!admin || c.get('email').toLowerCase() !== admin)
+  if (!isWorkspaceAdmin(c.env, c.get('email')))
     throw new HTTPException(403, { message: 'Only the workspace administrator can add users.' });
 }
 
@@ -196,8 +195,7 @@ passwordAuthRoutes.post('/logout', async (c) => {
 
 passwordAuthRoutes.get('/readiness', async (c) => {
   const email = c.get('email').toLowerCase();
-  const adminEmail = (c.env.AUTH_ADMIN_EMAIL ?? allowedSales(c.env)[0] ?? '').toLowerCase();
-  if (!email || email !== adminEmail)
+  if (!email || !isWorkspaceAdmin(c.env, email))
     return c.json({ error: { code: 'FORBIDDEN', message: 'Only the account administrator can view sign-in readiness.' } }, 403);
   const users = await c.env.DB.prepare('SELECT email FROM auth_users').all<{ email: string }>();
   const enrolled = new Set((users.results ?? []).map((user) => user.email.toLowerCase()));

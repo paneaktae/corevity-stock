@@ -373,6 +373,7 @@ export const salespeople = sqliteTable('salespeople', {
   signature: text('signature').notNull().default(''),
   updatedAt: text('updated_at').notNull(),
   commissionBps: integer('commission_bps').notNull().default(0),
+  jobTitle: text('job_title').notNull().default(''),
 });
 export const chatMessages = sqliteTable('chat_messages', {
   id: integer('id').primaryKey({ autoIncrement: true }),

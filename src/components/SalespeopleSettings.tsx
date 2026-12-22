@@ -21,6 +21,7 @@ function ProfileForm({
     firstName: sale.firstName,
     lastName: sale.lastName,
     phone: sale.phone,
+    jobTitle: sale.jobTitle ?? '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -65,6 +66,9 @@ function ProfileForm({
             value={form.lastName}
             onChange={(e) => setForm({ ...form, lastName: e.target.value })}
           />
+        </Field>
+        <Field label={t('Job title')} error={fields.jobTitle}>
+          <input maxLength={100} value={form.jobTitle ?? ''} onChange={(e) => setForm({ ...form, jobTitle: e.target.value })} />
         </Field>
         <Field label={t('Phone')} error={fields.phone}>
           <input
@@ -189,6 +193,8 @@ export function SalespeopleSettings({ canManageUsers }: { canManageUsers: boolea
           <div className="list-row" key={sale.email}>
             <div className="grow">
               <strong>{salespersonName(sale)}</strong>
+              {sale.jobTitle && <small>{sale.jobTitle}</small>}
+              {sale.isAdmin && <small>{t('Administrator')}</small>}
               <small>{sale.firstName ? sale.email : t('Name not set')}</small>
               {sale.phone && <small>{sale.phone}</small>}
               {!canManageUsers && <small>{t('Commission share (%)')}: {sale.commissionPercent}%</small>}

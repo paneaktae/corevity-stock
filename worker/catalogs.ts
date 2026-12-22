@@ -1,3 +1,4 @@
+import { isWorkspaceAdmin } from './auth';
 import { Hono, type Context as HonoContext } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
@@ -743,14 +744,13 @@ catalogsRoutes.post('/products/:id/unpublish', async (c) => {
 async function canAccessCatalogChat(c: Context, assignedEmail: string, source: string) {
   if (source === 'WEBSITE') return true;
   const email = c.get('email').toLowerCase();
-  const admin = (c.env.AUTH_ADMIN_EMAIL ?? '').toLowerCase();
-  return email === assignedEmail.toLowerCase() || (!!admin && email === admin);
+  return email === assignedEmail.toLowerCase() || isWorkspaceAdmin(c.env, email);
 }
 
 catalogsRoutes.get('/catalog-chats', async (c) => {
   const threadId = c.req.query('thread') ?? '';
   const email = c.get('email').toLowerCase();
-  const admin = (c.env.AUTH_ADMIN_EMAIL ?? '').toLowerCase();
+  const admin = (c.env.AUTH_ADMIN_EMAIL ?? '').split(',')[0]!.trim().toLowerCase();
   const { results } = await c.env.DB.prepare(
     `SELECT t.id,t.catalog_slug AS catalogSlug,t.catalog_title AS catalogTitle,t.visitor_name AS visitorName,t.visitor_phone AS visitorPhone,t.visitor_email AS visitorEmail,t.source,
       t.status,t.last_message_at AS lastMessageAt,
