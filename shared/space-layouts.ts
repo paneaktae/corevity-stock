@@ -54,6 +54,8 @@ export type SpaceLayoutInput = z.infer<typeof spaceLayoutInput>;
 export type SpaceLayout = SpaceLayoutInput & {
   id: string;
   version: number;
+  project: import('./gym-project').Project;
+  projectVersion: number;
   createdBy: string;
   updatedBy: string;
   createdAt: string;

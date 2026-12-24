@@ -1,3 +1,4 @@
+import { GymProject } from './pages/GymProject';
 import { t, localized, useLanguage, setLanguage } from './i18n';
 import { createRoot } from 'react-dom/client';
 import { lazy, Suspense, useEffect, useState } from 'react';
@@ -310,6 +311,7 @@ function AppLayout() {
               <Route path="/catalogs" element={<CatalogsPage />} />
               <Route path="/equipment-guide" element={<EquipmentGuidePage />} />
               <Route path="/space-designer" element={<SpaceDesignsPage />} />
+              <Route path="/space-designer/:id/project" element={<GymProject />} />
               <Route path="/space-designer/:id" element={<SpaceDesignPage />} />
               <Route path="/inventory/new" element={<ProductForm />} />
               <Route path="/inventory/:id" element={<ProductPage />} />

@@ -3679,6 +3679,11 @@ describe('gym space designer layouts', () => {
     expect(layout.floors.map((floor) => floor.name)).toEqual(['Ground', 'Mezzanine']);
     expect((await json<Layout[]>(await request('/space-layouts'))).some((entry) => entry.id === layout.id)).toBe(true);
     expect(await json<Layout>(await request(`/space-layouts/${layout.id}`))).toMatchObject({ id: layout.id, floors: [{ id: 'f1' }, { id: 'f2' }] });
+    const projectPath = `/space-layouts/${layout.id}/project`;
+    const step = { stage: "survey", version: 0, status: "done", owner: "Team", due: "2026-12-01", note: "OK" };
+    expect((await request(projectPath, "PUT", { ...step, stage: "other" })).status).toBe(422);
+    expect(await json(await request(projectPath, "PUT", step))).toMatchObject({ version: 1, projectVersion: 1, project: { survey: { status: "done" } } });
+    expect((await request(projectPath, "PUT", step)).status).toBe(409);
 
     const base = { name: 'Gym A', customer: 'Fit Co', clearance: 30 };
     const saved = await request(`/space-layouts/${layout.id}`, 'PUT', { ...base, floors: [{ ...ground, roomW: 600, items: [{ ...treadmill, x: 120 }] }], version: 1 });

@@ -1,3 +1,4 @@
+import { completed, stages } from '../../shared/gym-project';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -209,7 +210,7 @@ export function SpaceDesignsPage() {
     navigate(`/space-designer/${created.id}`);
   });
   const remove = (design: Design) => {
-    if (!window.confirm(localized(`Delete "${design.name}" for the whole team? All its floors are removed and this cannot be undone.`, `ลบ "${design.name}" ออกจากระบบ ทุกชั้นในแบบนี้จะหายไปสำหรับทั้งทีม และกู้คืนไม่ได้`))) return;
+    if (!window.confirm(localized(`Delete "${design.name}" for the whole team? Project tracking and all floors are removed and this cannot be undone.`, `ลบ "${design.name}" ออกจากระบบ ข้อมูลติดตามโครงการและทุกชั้นในแบบนี้จะหายไปสำหรับทั้งทีม และกู้คืนไม่ได้`))) return;
     void run(async () => { await api(`/space-layouts/${design.id}`, { method: 'DELETE' }); reload(); });
   };
 
@@ -266,6 +267,7 @@ export function SpaceDesignsPage() {
                       <small className="space-muted">{localized(`Updated ${dateTime(design.updatedAt, language)} by ${design.updatedBy}`, `แก้ไขล่าสุด ${dateTime(design.updatedAt, language)} โดย ${design.updatedBy}`)}</small>
                     </div>
                   </Link>
+                  <Link className="gym-link" to={`/space-designer/${design.id}/project`}>{localized('Project progress','ติดตามโครงการ')} · {completed(design.project)}/{stages.length} →</Link>
                   <div className="space-design-actions">
                     <button type="button" disabled={busy} onClick={() => void duplicate(design)}><Copy size={15} />{localized('Copy', 'คัดลอก')}</button>
                     <button type="button" disabled={busy} className="danger" onClick={() => remove(design)}><Trash2 size={15} />{localized('Delete', 'ลบ')}</button>

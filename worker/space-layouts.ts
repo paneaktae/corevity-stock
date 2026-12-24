@@ -1,13 +1,15 @@
+import { stageUpdate } from '../shared/gym-project';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { AppEnv } from './auth';
 import { spaceLayoutInput, spaceLayoutUpdate, type SpaceLayout, type SpaceLayoutInput } from '../shared/space-layouts';
 
 type Row = {
-  id: string; name: string; customer_name: string; clearance_cm: number; floors: string;
+  project:string; project_version:number; id: string; name: string; customer_name: string; clearance_cm: number; floors: string;
   version: number; created_by: string; updated_by: string; created_at: string; updated_at: string;
 };
 const toLayout = (row: Row): SpaceLayout => ({
+  project: JSON.parse(row.project), projectVersion:row.project_version,
   id: row.id,
   name: row.name,
   customer: row.customer_name,
@@ -78,4 +80,18 @@ spaceLayoutRoutes.delete('/:id', async (c) => {
   const result = await c.env.DB.prepare('DELETE FROM space_layouts WHERE id=?').bind(c.req.param('id')).run();
   if (!result.meta.changes) throw new HTTPException(404, { message: 'Design not found.' });
   return c.json({ ok: true });
+});
+
+spaceLayoutRoutes.put('/:id/project', async c=>{
+ const id=c.req.param('id');
+ const {stage,version,...fields}=stageUpdate.parse(await c.req.json());
+ const task={...fields,updatedAt:new Date().toISOString(),updatedBy:c.get('email')};
+ const result=await c.env.DB.prepare(
+   'UPDATE space_layouts SET project=json_set(project,?,json(?)),project_version=project_version+1 WHERE id=? AND project_version=?'
+ ).bind('$.'+stage,JSON.stringify(task),id,version).run();
+ if(!result.meta.changes){
+   await findLayout(c.env.DB,id);
+   return c.json({error:{code:'PROJECT_CHANGED',message:'Project changed. Reload before saving.'}},409);
+ }
+ return c.json(await findLayout(c.env.DB,id));
 });
