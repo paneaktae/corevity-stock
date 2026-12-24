@@ -5,7 +5,7 @@ import type { AppEnv } from './auth';
 import { spaceLayoutInput, spaceLayoutUpdate, type SpaceLayout, type SpaceLayoutInput } from '../shared/space-layouts';
 
 type Row = {
-  project:string; project_version:number; id: string; name: string; customer_name: string; clearance_cm: number; floors: string;
+  project:string; project_version:number; id: string; name: string; customer_name: string; clearance_cm: number; budget: number | null; floors: string;
   version: number; created_by: string; updated_by: string; created_at: string; updated_at: string;
 };
 const toLayout = (row: Row): SpaceLayout => ({
@@ -14,6 +14,7 @@ const toLayout = (row: Row): SpaceLayout => ({
   name: row.name,
   customer: row.customer_name,
   clearance: row.clearance_cm,
+  budget: row.budget,
   floors: JSON.parse(row.floors) as SpaceLayout['floors'],
   version: row.version,
   createdBy: row.created_by,
@@ -54,8 +55,8 @@ spaceLayoutRoutes.post('/', async (c) => {
   const now = new Date().toISOString();
   const email = c.get('email');
   await c.env.DB.prepare(
-    'INSERT INTO space_layouts(id,name,customer_name,clearance_cm,floors,version,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?,?,?)',
-  ).bind(id, data.name, data.customer, data.clearance, floors, email, email, now, now).run();
+    'INSERT INTO space_layouts(id,name,customer_name,clearance_cm,budget,floors,version,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,1,?,?,?,?)',
+  ).bind(id, data.name, data.customer, data.clearance, data.budget ?? null, floors, email, email, now, now).run();
   return c.json(await findLayout(c.env.DB, id), 201);
 });
 
@@ -64,8 +65,8 @@ spaceLayoutRoutes.put('/:id', async (c) => {
   const data = spaceLayoutUpdate.parse(await c.req.json());
   const floors = floorsJson(data);
   const result = await c.env.DB.prepare(
-    'UPDATE space_layouts SET name=?,customer_name=?,clearance_cm=?,floors=?,version=version+1,updated_by=?,updated_at=? WHERE id=? AND version=?',
-  ).bind(data.name, data.customer, data.clearance, floors, c.get('email'), new Date().toISOString(), id, data.version).run();
+    'UPDATE space_layouts SET name=?,customer_name=?,clearance_cm=?,budget=CASE WHEN ? THEN ? ELSE budget END,floors=?,version=version+1,updated_by=?,updated_at=? WHERE id=? AND version=?',
+  ).bind(data.name, data.customer, data.clearance, data.budget === undefined ? 0 : 1, data.budget ?? null, floors, c.get('email'), new Date().toISOString(), id, data.version).run();
   if (!result.meta.changes) {
     const current = await findLayout(c.env.DB, id);
     return c.json({

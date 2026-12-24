@@ -3697,6 +3697,12 @@ describe('gym space designer layouts', () => {
     expect(conflict.error.code).toBe('LAYOUT_CHANGED');
     expect(conflict.layout).toMatchObject({ version: 2, floors: [{ items: [{ x: 120 }] }] });
 
+    // The budget and chosen products are saved; a save without a budget (an older open page) keeps it.
+    const priced = { ...base, floors: [{ ...ground, items: [{ ...treadmill, productId: 'p1', productLocked: true }] }] };
+    expect(await json(await request(`/space-layouts/${layout.id}`, 'PUT', { ...priced, budget: 1500000.5, version: 2 }))).toMatchObject({ budget: 1500000.5, floors: [{ items: [{ productId: 'p1', productLocked: true }] }] });
+    expect(await json(await request(`/space-layouts/${layout.id}`, 'PUT', { ...priced, version: 3 }))).toMatchObject({ budget: 1500000.5 });
+    expect(await json(await request(`/space-layouts/${layout.id}`, 'PUT', { ...priced, budget: null, version: 4 }))).toMatchObject({ budget: null });
+
     expect((await request(`/space-layouts/${layout.id}`, 'DELETE')).status).toBe(200);
     expect((await request(`/space-layouts/${layout.id}`, 'DELETE')).status).toBe(404);
     expect((await request(`/space-layouts/${layout.id}`)).status).toBe(404);
@@ -3709,6 +3715,8 @@ describe('gym space designer layouts', () => {
     for (const body of [
       { ...valid, name: '  ' },
       { ...valid, floors: [] },
+      { ...valid, budget: -1 },
+      { ...valid, budget: 10.005 },
       { ...valid, floors: Array.from({ length: 21 }, (_, i) => ({ ...ground, id: `f${i}` })) },
       { ...valid, floors: [ground, ground] },
       { ...valid, clearance: 500 },

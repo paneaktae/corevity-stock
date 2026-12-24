@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Box, Copy, FileDown, Layers, Maximize2, Minimize2, Plus, RotateCw, Search, Shapes, Trash2, Undo2, UploadCloud, Wand2 } from 'lucide-react';
 import { ErrorBox, Header, Loading } from '../components/ui';
 import { AutoLayoutDialog } from '../components/AutoLayoutDialog';
+import { SpaceBudgetPanel } from '../components/SpaceBudgetPanel';
 import { SpacePlanExportDialog } from '../components/SpacePlanExportDialog';
 import { faceItem, facingOf, facings, turnClockwise, type Facing } from '../../shared/space-facing';
 import {
@@ -13,6 +14,7 @@ import {
 import { localized, useLanguage } from '../i18n';
 import { api, ApiError, useData } from '../lib';
 import type { Product } from '../../shared/schemas';
+import { fitsOf } from '../../shared/space-match';
 import { equipment, equipmentGroups, type EquipmentGroup } from '../../shared/space-equipment';
 import { spaceLayoutInput, spaceLayoutLimits, type SpaceFloor, type SpaceLayout, type SpaceLayoutInput, type SpaceLayoutItem } from '../../shared/space-layouts';
 
@@ -52,6 +54,8 @@ function frontMark(item: SpaceLayoutItem) {
   }
 }
 
+/** A copied machine is another machine, so it cannot be the same product in stock. */
+const withoutProduct = ({ productId: _product, productLocked: _locked, ...item }: SpaceLayoutItem): SpaceLayoutItem => item;
 const pointsAttr = (points: Point[]) => points.map((p) => `${p.x},${p.y}`).join(' ');
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 const snap = (value: number) => Math.round(value / SNAP) * SNAP;
@@ -205,8 +209,8 @@ export function SpaceDesignsPage() {
     if (remaining.length) throw new Error(localized(`${remaining.length} design(s) could not be moved. Try again.`, `ย้ายไม่สำเร็จ ${remaining.length} แบบ กรุณาลองอีกครั้ง`));
   });
   const duplicate = (design: Design) => run(async () => {
-    const { name, customer, clearance, floors } = design;
-    const created = await api<Design>('/space-layouts', { method: 'POST', body: JSON.stringify({ name: `${name} (copy)`.slice(0, 80), customer, clearance, floors }) });
+    const { name, customer, clearance, budget, floors } = design;
+    const created = await api<Design>('/space-layouts', { method: 'POST', body: JSON.stringify({ name: `${name} (copy)`.slice(0, 80), customer, clearance, budget, floors }) });
     navigate(`/space-designer/${created.id}`);
   });
   const remove = (design: Design) => {
@@ -289,6 +293,7 @@ const payload = (design: Design) => ({
   name: design.name.trim() || 'Untitled',
   customer: design.customer.trim(),
   clearance: design.clearance,
+  budget: design.budget,
   floors: design.floors.map((floor, index) => ({ ...floor, name: floor.name.trim() || `Floor ${index + 1}` })),
   version: design.version,
 });
@@ -404,7 +409,7 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
   const svgRef = useRef<SVGSVGElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: string; dx: number; dy: number; pointerId: number } | null>(null);
-  const { data: products } = useData<Product[]>('/products');
+  const { data: products, refresh: refreshProducts } = useData<Product[]>('/products');
 
   const floor = design.floors.find((entry) => entry.id === floorId) ?? design.floors[0];
   const floorIndex = design.floors.indexOf(floor);
@@ -482,7 +487,7 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
   const addFloor = (copyOf?: Floor) => {
     if (design.floors.length >= spaceLayoutLimits.maxFloors) return;
     const next: Floor = copyOf
-      ? { ...copyOf, id: newId(), name: `${copyOf.name} (copy)`.slice(0, 60), items: copyOf.items.map((item) => ({ ...item, id: newId() })) }
+      ? { ...copyOf, id: newId(), name: `${copyOf.name} (copy)`.slice(0, 60), items: copyOf.items.map((item) => ({ ...withoutProduct(item), id: newId() })) }
       : blankFloor(design.floors.length + 1, floor);
     store.patch((current) => ({ floors: [...current.floors, next] }));
     showFloor(next.id);
@@ -506,7 +511,7 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
   };
 
   /** Puts a new machine at the first free spot (scanning rows), or the top-left corner if the floor is full. */
-  const addItem = (type: string, label: string, w: number, d: number, facing?: Facing) => {
+  const addItem = (type: string, label: string, w: number, d: number, facing?: Facing, productId?: string) => {
     const id = newId();
     update((current) => {
       let spot = { x: 0, y: 0 };
@@ -514,7 +519,7 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
         if (current.outline && !rectInside({ x, y, w, d }, current.outline)) continue;
         if (!current.items.some((item) => intersects({ x, y, w, d }, item))) { spot = { x, y }; break search; }
       }
-      return { items: [...current.items, { id, type, label, w, d, ...spot, ...(facing === undefined ? {} : { facing }) }] };
+      return { items: [...current.items, { id, type, label, w, d, ...spot, ...(facing === undefined ? {} : { facing }), ...(productId ? { productId, productLocked: true as const } : {}) }] };
     });
     setSelectedId(id);
   };
@@ -522,8 +527,12 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
   const addInventory = () => {
     const product = products?.find((entry) => entry.id === inventoryId);
     if (!product) return;
-    const type = typeByKey.get(product.category) ?? typeByKey.get('Other')!;
-    addItem(type.key, `${product.brand} ${product.model}`.trim().slice(0, 80), type.w, type.d);
+    // The machine the product really is, or its stock category when that is not clear.
+    const fits = [...fitsOf(product)].sort((a, b) => b[1] - a[1]);
+    const type = typeByKey.get(fits[0]?.[0]) ?? typeByKey.get(product.category) ?? typeByKey.get('Other')!;
+    // One product is one machine: a second copy is placed without it.
+    const taken = design.floors.some((entry) => entry.items.some((item) => item.productId === product.id));
+    addItem(type.key, `${product.brand} ${product.model}`.trim().slice(0, 80), type.w, type.d, undefined, taken ? undefined : product.id);
     setInventoryId('');
   };
   /** Faces an item a new way: only the facing, and the footprint on a quarter turn, change. */
@@ -925,6 +934,16 @@ function DesignEditor({ store, design, back }: { store: DesignStore; design: Des
             </div>
           </div>
 
+          <SpaceBudgetPanel
+            design={design}
+            products={products}
+            typeName={typeName}
+            selectedId={selectedId}
+            onBudget={(budget) => patchDesign({ budget })}
+            onItems={(change) => store.patch((current) => ({ floors: current.floors.map((entry) => ({ ...entry, items: entry.items.map((item) => change(item, entry.id)) })) }))}
+            onStock={refreshProducts}
+            onShow={(targetFloor, itemId) => { showFloor(targetFloor); setSelectedId(itemId); }}
+          />
           <div className="space-bottom">
             <section className="panel space-card">
               <h2>{localized('Space summary', 'สรุปพื้นที่')} <small className="space-muted">· {floor.name}</small></h2>
