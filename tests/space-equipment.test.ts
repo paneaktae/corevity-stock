@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Box3, Vector3 } from 'three';
+import { Box3, Mesh, Vector3 } from 'three';
 import { equipment, equipmentGroups } from '../shared/space-equipment';
 import { equipmentModel } from '../src/components/space3d/models';
 import { extraModels } from '../src/components/space3d/extra';
@@ -46,9 +46,38 @@ describe('gym space equipment', () => {
     expect(down.z).toBeCloseTo(normal.z, 3);
   });
   it('puts the front of the model on the side it faces', () => {
-    // The treadmill console is at the front: its centre sits on the facing side of the model.
-    const centre = (facing: Facing) => new Box3().setFromObject(equipmentModel('Treadmills', facing % 180 ? 2.1 : 0.9, facing % 180 ? 0.9 : 2.1, extraModels, facing)).getCenter(new Vector3());
-    expect(centre(0).z).toBeLessThan(centre(180).z);
-    expect(centre(90).x).toBeGreaterThan(centre(270).x);
+    // The treadmill display is its highest part and stands at the front.
+    const display = (facing: Facing) => {
+      const model = equipmentModel('Treadmills', facing % 180 ? 2.1 : 0.9, facing % 180 ? 0.9 : 2.1, extraModels, facing);
+      model.updateMatrixWorld(true);
+      const highest = new Vector3(0, -1, 0), point = new Vector3();
+      model.traverse((part) => {
+        if (!(part instanceof Mesh)) return;
+        const position = part.geometry.getAttribute('position');
+        for (let i = 0; i < position.count; i++) if (point.fromBufferAttribute(position, i).applyMatrix4(part.matrixWorld).y > highest.y) highest.copy(point);
+      });
+      return highest;
+    };
+    expect(display(0).z).toBeLessThan(-0.5);
+    expect(display(180).z).toBeGreaterThan(0.5);
+    expect(display(90).x).toBeGreaterThan(0.5);
+    expect(display(270).x).toBeLessThan(-0.5);
+  });
+  it('draws every machine with few, valid meshes that stand on the floor', () => {
+    for (const entry of equipment) {
+      const model = equipmentModel(entry.key, entry.w / 100, entry.d / 100, extraModels);
+      let meshes = 0;
+      model.traverse((part) => {
+        if (!(part instanceof Mesh)) return;
+        meshes++;
+        const { array } = part.geometry.getAttribute('position');
+        expect(array.every((value: number) => Number.isFinite(value)), entry.key).toBe(true);
+      });
+      expect(meshes, entry.key).toBeLessThanOrEqual(14);
+      if (entry.key === 'Mirror') continue; // hangs on the wall
+      const { min } = new Box3().setFromObject(model);
+      expect(min.y, entry.key).toBeGreaterThan(-0.03);
+      expect(min.y, entry.key).toBeLessThan(0.03);
+    }
   });
 });
