@@ -51,7 +51,10 @@ type ExpenseRow = {
   void_reason: string;
   paid_minor: number;
   paid_thb_minor: number;
+  commission_note_id: string | null;
+  commission_note_number: string | null;
 };
+const ON_COMMISSION_NOTE = 'Remove this expense from its commission note first.';
 function expenseView(row: ExpenseRow) {
   const outstandingMinor = Math.max(0, row.amount_minor - row.paid_minor);
   const status = row.voided_at
@@ -96,12 +99,16 @@ function expenseView(row: ExpenseRow) {
     updatedAt: row.updated_at,
     voidedAt: row.voided_at,
     voidReason: row.void_reason,
+    /** The commission note this expense is selected on; it pays the expense once received. */
+    commissionNote: row.commission_note_id ? { id: row.commission_note_id, noteNumber: row.commission_note_number } : null,
   };
 }
 const expenseSelect = `SELECT e.*,c.name AS category_name,
   COALESCE((SELECT SUM(p.amount_minor) FROM expense_payments p WHERE p.expense_id=e.id),0) AS paid_minor,
-  COALESCE((SELECT SUM(ROUND(p.amount_minor*e.exchange_rate)) FROM expense_payments p WHERE p.expense_id=e.id),0) AS paid_thb_minor
-  FROM expenses e JOIN expense_categories c ON c.id=e.category_id`;
+  COALESCE((SELECT SUM(ROUND(p.amount_minor*e.exchange_rate)) FROM expense_payments p WHERE p.expense_id=e.id),0) AS paid_thb_minor,
+  n.id AS commission_note_id,n.note_number AS commission_note_number
+  FROM expenses e JOIN expense_categories c ON c.id=e.category_id
+  LEFT JOIN commission_note_expenses x ON x.expense_id=e.id LEFT JOIN commission_notes n ON n.id=x.note_id`;
 async function getExpense(database: D1Database, id: string) {
   return database
     .prepare(`${expenseSelect} WHERE e.id=?`)
@@ -407,6 +414,7 @@ app.patch('/expenses/:id', async (c) => {
     fail(422, 'Enter the exchange rate and its date when changing to a foreign currency.');
   if (input.amount !== undefined || input.currency !== undefined || input.exchangeRate !== undefined || input.expenseDate !== undefined || input.expenseType !== undefined) {
     if (current.paid_minor > 0) fail(409, 'Amounts and dates cannot change after payment.');
+    if (current.commission_note_id) fail(409, ON_COMMISSION_NOTE);
     const allocation = await c.env.DB.prepare('SELECT 1 FROM expense_allocations WHERE expense_id=? LIMIT 1').bind(current.id).first();
     if (allocation) fail(409, 'Remove product allocations before changing financial amounts.');
   }
@@ -462,6 +470,7 @@ app.post('/expenses/:id/void', async (c) => {
   if (!row) fail(404, 'Expense not found.');
   if (row.voided_at) return c.json(expenseView(row));
   if (row.paid_minor > 0) fail(409, 'Paid or partially paid expenses cannot be voided.');
+  if (row.commission_note_id) fail(409, ON_COMMISSION_NOTE);
   const timestamp = now();
   await c.env.DB.batch([
     c.env.DB.prepare('UPDATE expenses SET voided_at=?,void_reason=?,updated_at=? WHERE id=? AND voided_at IS NULL').bind(timestamp, body.reason, timestamp, row.id),
@@ -501,6 +510,7 @@ app.post('/expenses/:id/payments', async (c) => {
   const amountMinor = toMinor(input.amount);
   if (amountMinor + current.paid_minor > current.amount_minor)
     fail(422, 'Payment exceeds outstanding balance.');
+  if (current.commission_note_id) fail(409, ON_COMMISSION_NOTE);
   const id = makeId();
   const timestamp = now();
   try {
@@ -533,6 +543,7 @@ app.post('/expenses/:id/payments', async (c) => {
   } catch (error) {
     if (String(error).includes('Payment exceeds outstanding balance'))
       fail(409, 'Payment exceeds outstanding balance.');
+    if (String(error).includes('Expense is on a commission note')) fail(409, ON_COMMISSION_NOTE);
     throw error;
   }
   return c.json(expenseView((await getExpense(c.env.DB, current.id))!), 201);

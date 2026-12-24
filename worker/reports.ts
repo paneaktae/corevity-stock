@@ -36,7 +36,7 @@ reportRoutes.get('/sales', async (c) => {
   await ensureCommissionNotes(database);
   const commissions = await database
     .prepare(
-      `${PAID_IN_RANGE} SELECT c.invoice_id AS invoiceId, c.commission_minor AS commissionMinor FROM commission_notes c JOIN ranged r ON r.id=c.invoice_id`,
+      `${PAID_IN_RANGE} SELECT c.invoice_id AS invoiceId, c.commission_minor - COALESCE((SELECT SUM(x.amount_minor) FROM commission_note_expenses x WHERE x.note_id=c.id),0) AS commissionMinor FROM commission_notes c JOIN ranged r ON r.id=c.invoice_id`,
     )
     .bind(from, to)
     .all<{ invoiceId: string; commissionMinor: number }>();

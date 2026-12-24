@@ -11,6 +11,7 @@ import {
   commissionStatusLabels,
   commissionStatuses,
   type CommissionData,
+  type CommissionExpense,
   type CommissionListItem,
   type CommissionNote,
 } from '../../shared/commission';
@@ -47,14 +48,14 @@ export function CommissionsPage() {
   const total = (pick: (note: CommissionListItem) => number) =>
     rows.reduce((sum, note) => sum + Math.round(pick(note) * 100), 0) / 100;
   return <>
-    <Header title={t('Commission notes')} subtitle={t('Created for every paid invoice: 15% of the profit.')} />
+    <Header title={t('Commission notes')} subtitle={t('Created for every paid invoice: 15% of the profit, less company expenses.')} />
     <ErrorBox message={error} />
     {!data ? (!error && <Loading />) : !data.length ? (
       <Empty title={t('No commission notes yet')}><p>{t('A note is created when an invoice is marked payment complete.')}</p></Empty>
     ) : <>
       <CommissionPendingBar notes={data} />
       <section className="commission-overview" aria-label={t('Summary')}>
-        <article className="commission-hero"><span>{t('Total commission')}</span><strong>{money(total((n) => n.commission))}</strong><small>{rows.length} {t('documents')}</small></article>
+        <article className="commission-hero"><span>{t('Total commission')}</span><strong>{money(total((n) => n.commission))}</strong><small>{rows.length} {t('documents')}{total((n) => n.deducted) > 0 && <> · {t('after company expenses of')} {money(total((n) => n.deducted))}</>}</small></article>
         <article><span>{t('Sales (before VAT)')}</span><strong>{money(total((n) => n.sale))}</strong></article>
         <article><span>{t('Total profit')}</span><strong>{money(total((n) => n.profit))}</strong></article>
       </section>
@@ -85,6 +86,7 @@ export function CommissionsPage() {
               <strong>{money(note.commission)}</strong>
               <small>{t('Sales (before VAT)')} {money(note.sale)}</small>
               <small>{t('Profit')} {money(note.profit)}</small>
+              {note.deducted > 0 && <small>{t('Company expenses deducted')} −{money(note.deducted)}</small>}
             </div>
           </Link>
         </li>)}
@@ -119,11 +121,56 @@ function CommissionRecipients({ note, commission, onChange }: { note: Commission
             <input type="checkbox" checked={!out && !noShare} disabled={busy || locked || !canChoose || noShare || (!out && included <= 1)} onChange={(e) => void toggle(share.email, e.target.checked)} />
             {share.name}
           </label>
-          <span><small>{formatPercent(share.percent)}</small><strong>{money(commissionShareAmount(commission, share.percent))}</strong></span>
+          <span><small>{formatPercent(share.percent)}</small><strong>{money(commissionShareAmount(Math.max(0, commission), share.percent))}</strong></span>
         </li>;
       })}
     </ul>
     {locked && <small className="muted">{t('Locked because the commission is received.')}</small>}
+  </section>;
+}
+
+/** Unpaid company expenses to take off the commission. Saved as soon as a box is ticked. */
+function CommissionExpenses({ note, onChange }: { note: CommissionNote; onChange: () => void }) {
+  const locked = !!note.receivedDate;
+  const available = useData<CommissionExpense[]>(locked ? null : `/commissions/${note.id}/expenses`);
+  const [query, setQuery] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const selected = new Set(note.expenses.map((expense) => expense.id));
+  const search = query.trim().toLowerCase();
+  const matches = (expense: CommissionExpense) =>
+    [expense.description, expense.expenseNumber, expense.vendor, expense.categoryName].some((value) => value.toLowerCase().includes(search));
+  const others = (locked ? [] : available.data ?? []).filter((expense) => !selected.has(expense.id));
+  // Selected ones stay on top and visible whatever is searched for.
+  const rows = [...note.expenses, ...others.filter(matches)];
+  async function toggle(expense: CommissionExpense, include: boolean) {
+    setBusy(true); setError('');
+    try { await api(`/commissions/${note.id}/expenses/${expense.id}`, { method: include ? 'PUT' : 'DELETE' }); }
+    catch (e) { setError(t((e as Error).message)); }
+    finally { setBusy(false); available.refresh(); onChange(); }
+  }
+  return <section className="panel quotation-section"><h2>{t('Company expenses deducted from the commission')}</h2>
+    <p className="muted">{t(locked ? 'These expenses were paid with this commission.' : 'Choose from the unpaid expenses. They are taken off before salespeople get their share, and marked paid when the commission is received.')}</p>
+    <ErrorBox message={error || available.error} />
+    {others.length > 6 && <input type="search" className="commission-expense-search" aria-label={t('Search expense, vendor, or number')} placeholder={t('Search expense, vendor, or number')} value={query} onChange={(e) => setQuery(e.target.value)} />}
+    {!locked && !available.data && !available.error ? <Loading /> : rows.length ? <ul className="commission-expenses">
+      {rows.map((expense) => {
+        const on = selected.has(expense.id);
+        const tooMuch = !on && Math.round(expense.amount * 100) > Math.round(note.commission * 100);
+        return <li key={expense.id} className={on ? 'selected' : undefined}>
+          <label>
+            <input type="checkbox" checked={on} disabled={busy || locked || tooMuch} onChange={(e) => void toggle(expense, e.target.checked)} />
+            <span>
+              <strong>{expense.description}</strong>
+              <small>{expense.expenseNumber} · {expense.categoryName} · {day(expense.expenseDate)}{expense.vendor && ` · ${expense.vendor}`}</small>
+              {expense.inCost && <small className="commission-expense-warning">{t('Allocated to a product on this invoice, so it may already be in the cost above.')}</small>}
+              {tooMuch && <small>{t('More than the commission left.')}</small>}
+            </span>
+          </label>
+          <span><strong>{money(expense.amount)}</strong><Link className="text-link" to={`/expenses/${expense.id}`}>{t(locked ? 'PAID' : 'UNPAID')}</Link></span>
+        </li>;
+      })}
+    </ul> : <p className="muted">{t(locked ? 'No expenses were deducted.' : search ? 'No expenses found.' : 'There are no unpaid expenses to choose from.')}</p>}
   </section>;
 }
 
@@ -185,7 +232,7 @@ function CommissionImages({ note, onChange }: { note: CommissionNote; onChange: 
 
 export function CommissionPage() {
   const { id } = useParams();
-  const { data: note, error, reload } = useData<CommissionNote>(`/commissions/${id}`);
+  const { data: note, error, reload, refresh } = useData<CommissionNote>(`/commissions/${id}`);
   const [form, setForm] = useState<CommissionData | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -195,6 +242,7 @@ export function CommissionPage() {
   if (!note) return error ? <ErrorBox message={error} /> : <Loading />;
   const draft = form ?? note.data;
   const totals = calculateCommission(draft);
+  const finalCommission = (totals.commissionMinor - Math.round(note.deducted * 100)) / 100;
   const change = (patch: Partial<CommissionData>) => { setSaved(false); setForm({ ...draft, ...patch }); };
   const changeLine = (index: number, patch: Partial<CommissionData['lines'][number]>) =>
     change({ lines: draft.lines.map((line, i) => (i === index ? { ...line, ...patch } : line)) });
@@ -206,6 +254,7 @@ export function CommissionPage() {
   }
   const setReceived = (receivedDate: string | null) =>
     void (async () => {
+      if (note.expenses.length && !window.confirm(`${t(receivedDate ? 'These expenses will be marked as paid with this note:' : 'These expenses will go back to unpaid:')}\n${note.expenses.map((expense) => `• ${expense.expenseNumber} ${expense.description} ${money(expense.amount)}`).join('\n')}`)) return;
       setBusy(true); setActionError('');
       // Keeps unsaved edits of the figures in the form.
       try { await api(`/commissions/${note.id}/received`, { method: 'POST', body: JSON.stringify({ receivedDate }) }); reload(); }
@@ -277,15 +326,21 @@ export function CommissionPage() {
           {override('Enter the commission myself', 'commissionOverride', totals.commission)}
           <Field label={t('Additional notes')}><textarea rows={3} value={draft.notes} onChange={(e) => change({ notes: e.target.value })} /></Field>
         </section>
-        <CommissionRecipients note={note} commission={totals.commission} onChange={reload} />
+        <CommissionExpenses note={note} onChange={refresh} />
+        <CommissionRecipients note={note} commission={finalCommission} onChange={reload} />
         <CommissionImages note={note} onChange={reload} />
       </div>
       <aside className="panel quotation-summary"><h2>{t('Summary')}</h2>
         {([['Sales (before VAT)', totals.sale], ['Total cost', totals.cost], ['Profit', totals.profit], ['Owner share', totals.ownerShare]] as const).map(([label, value]) =>
           <div className="quotation-summary-line" key={label}><span>{t(label)}</span><strong>{money(value)}</strong></div>)}
-        <div className="quotation-grand-total"><span>{t('Commission')}</span><strong>{money(totals.commission)}</strong></div>
+        {note.deducted > 0 && <>
+          <div className="quotation-summary-line"><span>{t('Commission before deductions')}</span><strong>{money(totals.commission)}</strong></div>
+          <div className="quotation-summary-line"><span>{t('Company expenses deducted')}</span><strong>−{money(note.deducted)}</strong></div>
+        </>}
+        <div className="quotation-grand-total"><span>{t(note.deducted > 0 ? 'Final commission' : 'Commission')}</span><strong>{money(finalCommission)}</strong></div>
+        {finalCommission < 0 && <ErrorBox message={t('The selected expenses cannot be more than the commission.')} />}
         <div className="quotation-summary-actions">
-          <button className="primary" disabled={busy || note.payouts.length > 0}>{busy ? t('Saving…') : t('Save')}</button>
+          <button className="primary" disabled={busy || finalCommission < 0 || note.payouts.length > 0}>{busy ? t('Saving…') : t('Save')}</button>
           <button type="button" disabled={busy || note.payouts.length > 0} onClick={reset}>{t('Recalculate from invoice')}</button>
         </div>
         {note.updatedBy && <small>{t('Last edited by')} {note.updatedBy}</small>}

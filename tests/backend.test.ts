@@ -10,7 +10,7 @@ import { digest } from '../worker/auth';
 import type { ChatMessage } from '../shared/schemas';
 import type { Quotation } from '../shared/quotations';
 import type { Invoice } from '../shared/invoices';
-import { commissionShareAmount, commissionState, redistributeShares, salesCommissionSummary, type CommissionListItem } from '../shared/commission';
+import { commissionShareAmount, commissionState, pendingCommissions, redistributeShares, salesCommissionSummary, type CommissionExpense, type CommissionListItem, type CommissionNote } from '../shared/commission';
 let mf: Miniflare;
 let publicCatalogWorker: {
   fetch: (
@@ -4170,6 +4170,108 @@ describe('commission notes', () => {
     const reset = await json<Note>(await request(`/commissions/${id}/reset`, 'POST'));
     expect(reset.profit).toBe(1050);
     expect(reset.edited).toBe(false);
+  });
+
+  type ExpenseView = { id: string; expenseNumber: string; status: string; outstanding: number; commissionNote: { id: string; noteNumber: string } | null };
+  type ExpenseFull = { expense: ExpenseView; payments: { id: string; amount: number; paymentDate: string; paymentMethod: string; referenceNumber: string }[]; history: { action: string; details: Record<string, unknown> }[] };
+  async function unpaidExpense(amount: number, extra: Record<string, unknown> = {}) {
+    const response = await request('/expenses', 'POST', { expenseDate: '2026-12-20', description: `ค่าใช้จ่าย ${amount}`, categoryId: 'travel', amount, idempotencyKey: crypto.randomUUID(), ...extra });
+    expect(response.status).toBe(201);
+    return json<ExpenseView>(response);
+  }
+  const expenseDetail = async (id: string) => json<ExpenseFull>(await request(`/expenses/${id}`));
+  async function noteOf(invoiceId: string) {
+    const id = (await json<CommissionListItem[]>(await request('/commissions'))).find((note) => note.invoiceId === invoiceId)!.id;
+    return json<CommissionNote>(await request(`/commissions/${id}`));
+  }
+
+  it('takes selected unpaid expenses off the commission before it is shared', async () => {
+    const invoice = await paidInvoice();
+    const start = await noteOf(invoice.id);
+    expect(start).toMatchObject({ commission: 157.5, deducted: 0, expenses: [] });
+    const [first, second, tooBig, partly, foreign] = [
+      await unpaidExpense(20.1), await unpaidExpense(7.35), await unpaidExpense(157.51), await unpaidExpense(10),
+      await unpaidExpense(1.01, { currency: 'USD', exchangeRate: 35.5, exchangeRateDate: '2026-12-20' }),
+    ];
+    const pay = (id: string, amount: number) => request(`/expenses/${id}/payments`, 'POST', { amount, paymentDate: '2026-12-21', paymentMethod: 'CASH', idempotencyKey: crypto.randomUUID() });
+    expect((await pay(partly.id, 4)).status).toBe(201);
+    const choices = async () => (await json<CommissionExpense[]>(await request(`/commissions/${start.id}/expenses`))).map((expense) => expense.id);
+    expect(await choices()).toEqual(expect.arrayContaining([first.id, second.id, tooBig.id, foreign.id]));
+    expect(await choices()).not.toContain(partly.id);
+
+    const select = (id: string, method = 'PUT') => request(`/commissions/${start.id}/expenses/${id}`, method);
+    expect((await select(tooBig.id)).status).toBe(422);
+    expect((await select(partly.id)).status).toBe(409);
+    expect((await select('missing')).status).toBe(404);
+    expect((await select(first.id)).status).toBe(200);
+    expect((await select(first.id)).status).toBe(200);
+    expect(await json<CommissionNote>(await select(second.id))).toMatchObject({ profit: 1050, commission: 130.05, deducted: 27.45 });
+    // 1.01 USD at 35.5 is 35.86 THB.
+    expect(await json<CommissionNote>(await select(foreign.id))).toMatchObject({ commission: 94.19, deducted: 63.31 });
+    expect(await json<CommissionNote>(await select(foreign.id, 'DELETE'))).toMatchObject({ commission: 130.05, deducted: 27.45 });
+    expect(await choices()).not.toContain(first.id);
+
+    // The same figure in the list, the sales report and the shares; the pending alert shows what is still to come in.
+    const listed = await noteOf(invoice.id);
+    const report = await json<{ commission: { byInvoice: Record<string, number> } }>(await request('/reports/sales?from=2000-01-01&to=2100-01-01'));
+    expect(report.commission.byInvoice[invoice.id]).toBe(130.05);
+    expect(pendingCommissions([{ ...listed, status: 'PENDING', daysWaiting: 1 }]).total).toBe(157.5);
+
+    // One expense is never deducted twice, and stays as it is while selected.
+    const other = await noteOf((await paidInvoice()).id);
+    expect((await request(`/commissions/${other.id}/expenses/${first.id}`, 'PUT')).status).toBe(409);
+    expect((await pay(first.id, 5)).status).toBe(409);
+    expect((await request(`/expenses/${first.id}`, 'PATCH', { amount: 1 })).status).toBe(409);
+    expect((await request(`/expenses/${first.id}/void`, 'POST', { reason: 'x' })).status).toBe(409);
+    expect((await expenseDetail(first.id)).expense).toMatchObject({ status: 'UNPAID', commissionNote: { id: start.id, noteNumber: start.noteNumber } });
+    // The figures cannot drop below the selected expenses.
+    expect((await request(`/commissions/${start.id}`, 'PATCH', { ...start.data, commissionOverride: 27.44 })).status).toBe(422);
+    expect(await json<CommissionNote>(await request(`/commissions/${start.id}`, 'PATCH', { ...start.data, commissionOverride: 27.45 }))).toMatchObject({ commission: 0, deducted: 27.45, status: 'WAITING_DELIVERY' });
+    expect(await json<CommissionNote>(await request(`/commissions/${start.id}/reset`, 'POST'))).toMatchObject({ commission: 130.05, deducted: 27.45 });
+  });
+
+  it('marks the selected expenses paid by the note when its commission is received, and undoes it', async () => {
+    const invoice = await paidInvoice();
+    const note = await noteOf(invoice.id);
+    const home = await unpaidExpense(27.5);
+    const foreign = await unpaidExpense(1, { currency: 'USD', exchangeRate: 30, exchangeRateDate: '2026-12-20' });
+    const untouched = await unpaidExpense(5);
+    for (const expense of [home, foreign]) expect((await request(`/commissions/${note.id}/expenses/${expense.id}`, 'PUT')).status).toBe(200);
+    const email = (await json<{ email: string }[]>(await request('/salespeople')))[0].email;
+    const share = `/salespeople/${encodeURIComponent(email)}/commission`;
+    expect((await request(share, 'PUT', { percent: 10 })).status).toBe(200);
+    const receive = (receivedDate: string | null) => request(`/commissions/${note.id}/received`, 'POST', { receivedDate });
+    expect((await receive('2026-01-05')).status).toBe(200);
+    for (const [expense, amount] of [[home, 27.5], [foreign, 1]] as const) {
+      const detail = await expenseDetail(expense.id);
+      expect(detail.expense).toMatchObject({ status: 'PAID', outstanding: 0, commissionNote: { noteNumber: note.noteNumber } });
+      expect(detail.payments).toMatchObject([{ amount, paymentDate: '2026-01-05', paymentMethod: 'COMMISSION', referenceNumber: note.noteNumber }]);
+      expect(detail.history.find((item) => item.action === 'PAID_BY_COMMISSION')?.details).toMatchObject({ commissionNote: note.noteNumber });
+    }
+    expect((await expenseDetail(untouched.id)).expense).toMatchObject({ status: 'UNPAID', commissionNote: null });
+    // A corrected date moves the payment instead of adding one.
+    expect((await receive('2026-01-04')).status).toBe(200);
+    expect((await expenseDetail(home.id)).payments.map((payment) => payment.paymentDate)).toEqual(['2026-01-04']);
+    expect((await request(`/commissions/${note.id}/expenses/${home.id}`, 'DELETE')).status).toBe(409);
+    expect((await request(`/commissions/${note.id}/expenses/${untouched.id}`, 'PUT')).status).toBe(409);
+
+    // 157.50 - 57.50 = 100: the salesperson gets 10% of what is left.
+    expect(salesCommissionSummary([await noteOf(invoice.id)])).toMatchObject({ ready: 10, company: 90 });
+    const pay = (expectedTotal: number) => request('/commissions/payouts', 'POST', { email, noteIds: [note.id], paidDate: '2026-01-06', expectedTotal });
+    expect((await pay(15.75)).status).toBe(409);
+    expect((await pay(10)).status).toBe(201);
+    expect((await receive(null)).status).toBe(409);
+    expect((await expenseDetail(home.id)).expense.status).toBe('PAID');
+    expect((await request(`/commissions/${note.id}/payouts/${encodeURIComponent(email)}`, 'DELETE')).status).toBe(200);
+
+    // A slip filed against the payment does not block the undo and is kept.
+    const db = await mf.getD1Database('DB');
+    const [payment] = (await expenseDetail(home.id)).payments;
+    await db.prepare("INSERT INTO expense_attachments(id,expense_id,payment_id,r2_key,file_name,mime_type,file_size,attachment_type,created_by,created_at) VALUES('att-commission',?,?,'k-commission','a.png','image/png',1,'RECEIPT','t','t')").bind(home.id, payment.id).run();
+    expect((await receive(null)).status).toBe(200);
+    expect(await expenseDetail(home.id)).toMatchObject({ expense: { status: 'UNPAID', outstanding: 27.5, commissionNote: { id: note.id } }, payments: [], attachments: [{ id: 'att-commission', paymentId: null }] });
+    expect(await noteOf(invoice.id)).toMatchObject({ commission: 100, deducted: 57.5, receivedDate: null });
+    expect((await request(share, 'PUT', { percent: 0 })).status).toBe(200);
   });
 
   it('tracks whether the commission was received and counts days after payment and delivery', async () => {

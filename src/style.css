@@ -4845,6 +4845,18 @@ html[data-theme='dark'] .quotation-deposit-due { border-left-color: #d9a73a; col
 .sales-commission-person li > div:first-child { display: grid; justify-items: start; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .sales-commission-amount { flex: none; gap: 4px; }
 .commission-overview.sales-commission-overview { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.commission-expense-search { margin-bottom: 10px; }
+.commission-expenses { display: grid; gap: 8px; max-height: 440px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.commission-expenses li { display: flex; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; }
+.commission-expenses li.selected { border-color: var(--brand-blue); }
+.commission-expenses label { display: flex; flex: 1; gap: 10px; align-items: flex-start; min-width: 0; margin: 0; font-weight: 400; cursor: pointer; }
+.commission-expenses input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 2px 0 0; }
+.commission-expenses label > span { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.commission-expenses small { color: var(--muted-text); font-size: 12px; }
+.commission-expenses .commission-expense-warning { color: #8a5a00; }
+html[data-theme='dark'] .commission-expenses .commission-expense-warning { color: #f0c060; }
+.commission-expenses li > span { display: grid; flex: none; gap: 3px; justify-items: end; align-content: start; font-size: 12px; font-variant-numeric: tabular-nums; }
+.commission-expenses li > span strong { font-size: 14px; }
 .commission-recipients { list-style: none; margin: 0; padding: 0; }
 .commission-recipients li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }
 .commission-recipients label { margin: 0; min-width: 0; overflow-wrap: anywhere; }

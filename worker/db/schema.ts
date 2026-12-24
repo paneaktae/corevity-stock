@@ -326,6 +326,13 @@ export const commissionPayouts = sqliteTable('commission_payouts', {
   createdAt: text('created_at').notNull(),
   slipId: text('slip_id'),
 });
+export const commissionNoteExpenses = sqliteTable('commission_note_expenses', {
+  expenseId: text('expense_id').primaryKey(),
+  noteId: text('note_id').notNull(),
+  amountMinor: integer('amount_minor').notNull(),
+  createdBy: text('created_by').notNull(),
+  createdAt: text('created_at').notNull(),
+});
 export const commissionSlips = sqliteTable('commission_slips', {
   id: text('id').primaryKey(),
   email: text('email').notNull(),
@@ -560,6 +567,7 @@ export const expensePayments = sqliteTable('expense_payments', {
   idempotencyKey: text('idempotency_key').notNull().unique(),
   createdBy: text('created_by').notNull(),
   createdAt: text('created_at').notNull(),
+  commissionNoteId: text('commission_note_id'),
 });
 export const expenseAllocations = sqliteTable('expense_allocations', {
   id: text('id').primaryKey(),

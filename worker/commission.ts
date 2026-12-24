@@ -22,6 +22,7 @@ import {
   type CommissionPayout,
   type PayoutNotice,
   type CommissionData,
+  type CommissionExpense,
   type CommissionImage,
   type CommissionListItem,
   type CommissionNote,
@@ -130,6 +131,7 @@ type NoteRow = {
   data: string;
   profit_minor: number;
   commission_minor: number;
+  deducted_minor: number;
   edited: number;
   updated_at: string;
   updated_by: string;
@@ -146,6 +148,7 @@ const DELIVERED_DATE = `CASE WHEN EXISTS(SELECT 1 FROM invoice_items ii WHERE ii
     WHERE di.invoice_item_id=ii.id AND di.active=1 AND d.status='DELIVERED'))
   THEN (SELECT date(MAX(d.delivered_at), '+7 hours') FROM delivery_notes d WHERE d.invoice_id=i.id AND d.status='DELIVERED') END`;
 const noteSql = `SELECT c.*,
+  COALESCE((SELECT SUM(x.amount_minor) FROM commission_note_expenses x WHERE x.note_id=c.id),0) AS deducted_minor,
   (SELECT json_group_array(json_object('email', p.email, 'amount', p.amount_minor / 100.0, 'paidDate', p.paid_date, 'slipId', p.slip_id)) FROM commission_payouts p WHERE p.note_id=c.id) AS payouts, i.invoice_number, i.customer_snapshot, ${PAID_DATE} AS paid_date, ${DELIVERED_DATE} AS delivered_date
   FROM commission_notes c JOIN invoices i ON i.id=c.invoice_id`;
 async function currentShares(env: Bindings): Promise<CommissionShare[]> {
@@ -163,7 +166,8 @@ function toListItem(row: NoteRow, current: CommissionShare[]): CommissionListIte
     paidDate: row.paid_date,
     sale: calculateCommission(JSON.parse(row.data) as CommissionData).sale,
     profit: row.profit_minor / 100,
-    commission: row.commission_minor / 100,
+    commission: (row.commission_minor - row.deducted_minor) / 100,
+    deducted: row.deducted_minor / 100,
     edited: !!row.edited,
     deliveredDate: row.delivered_date,
     receivedDate: row.received_date,
@@ -171,10 +175,33 @@ function toListItem(row: NoteRow, current: CommissionShare[]): CommissionListIte
     excluded,
     payouts: JSON.parse(row.payouts) as CommissionPayout[],
     ...commissionState(
+      // The whole commission is still to be received, even when expenses use all of it.
       { paidDate: row.paid_date, deliveredDate: row.delivered_date, receivedDate: row.received_date, commission: row.commission_minor / 100 },
       todayBangkok(),
     ),
   };
+}
+type ExpenseChoiceRow = {
+  id: string; expense_number: string; expense_date: string; description: string; vendor: string;
+  category_name: string; due_date: string | null; amount_minor: number; in_cost: number;
+};
+/** Expenses on the note, or the unpaid ones that are on no note yet. */
+async function noteExpenses(database: D1Database, noteId: string, selected: boolean): Promise<CommissionExpense[]> {
+  const rows = await database
+    .prepare(
+      `SELECT e.id,e.expense_number,e.expense_date,e.description,e.vendor,k.name AS category_name,e.due_date,
+        COALESCE(x.amount_minor,e.converted_thb_minor) AS amount_minor,
+        EXISTS(SELECT 1 FROM expense_allocations a JOIN invoice_items ii ON ii.product_id=a.product_id JOIN commission_notes c ON c.invoice_id=ii.invoice_id WHERE a.expense_id=e.id AND c.id=?1) AS in_cost
+       FROM expenses e JOIN expense_categories k ON k.id=e.category_id LEFT JOIN commission_note_expenses x ON x.expense_id=e.id
+       WHERE ${selected ? 'x.note_id=?1' : 'x.note_id IS NULL AND e.voided_at IS NULL AND NOT EXISTS(SELECT 1 FROM expense_payments p WHERE p.expense_id=e.id)'}
+       ORDER BY e.expense_date DESC,e.expense_number DESC`,
+    )
+    .bind(noteId)
+    .all<ExpenseChoiceRow>();
+  return rows.results.map((row) => ({
+    id: row.id, expenseNumber: row.expense_number, expenseDate: row.expense_date, description: row.description, vendor: row.vendor,
+    categoryName: row.category_name, dueDate: row.due_date, amount: row.amount_minor / 100, inCost: !!row.in_cost,
+  }));
 }
 async function getNote(env: Bindings, noteId: string): Promise<CommissionNote> {
   const database = env.DB;
@@ -187,6 +214,7 @@ async function getNote(env: Bindings, noteId: string): Promise<CommissionNote> {
   return {
     ...toListItem(row, await currentShares(env)),
     data: JSON.parse(row.data) as CommissionData,
+    expenses: row.deducted_minor ? await noteExpenses(database, noteId, true) : [],
     images: images.results.map((image): CommissionImage => ({
       id: image.id, fileName: image.file_name, mimeType: image.mime_type, fileSize: image.file_size, createdBy: image.created_by, createdAt: image.created_at,
     })),
@@ -194,13 +222,22 @@ async function getNote(env: Bindings, noteId: string): Promise<CommissionNote> {
     updatedBy: row.updated_by,
   };
 }
+/** Turns the messages of the database guards into answers for the user. */
+function expenseConflict(error: unknown): never {
+  const message = error instanceof Error ? `${error.message} ${error.cause instanceof Error ? error.cause.message : ''}` : '';
+  if (/Expenses exceed the commission/.test(message)) fail(422, 'The selected expenses cannot be more than the commission.');
+  if (/Commission already received/.test(message)) fail(409, 'Mark the commission as not received before changing its expenses.');
+  if (/Expense is not unpaid|UNIQUE/.test(message)) fail(409, 'This expense was paid, voided or selected on another note. Refresh and try again.');
+  throw error;
+}
 const PAID_NOTE = 'Remove the salesperson payments of this note first.';
 async function save(database: D1Database, noteId: string, data: CommissionData, edited: boolean, email: string) {
   const totals = calculateCommission(data);
   await database
     .prepare('UPDATE commission_notes SET data=?,profit_minor=?,commission_minor=?,edited=?,updated_at=?,updated_by=? WHERE id=?')
     .bind(JSON.stringify(data), totals.profitMinor, totals.commissionMinor, edited ? 1 : 0, new Date().toISOString(), email, noteId)
-    .run();
+    .run()
+    .catch(expenseConflict);
 }
 
 export const commissionRoutes = new Hono<AppEnv>();
@@ -232,6 +269,34 @@ commissionRoutes.patch('/:id', async (c) => {
   await save(c.env.DB, note.id, data, true, c.get('email'));
   return c.json(await getNote(c.env, note.id));
 });
+/**
+ * Pays the selected expenses in full out of the commission. Each statement reads the note's
+ * receipt again, so nothing is paid when the update before it did not go through.
+ */
+function payExpenses(database: D1Database, note: CommissionNote, email: string) {
+  const now = new Date().toISOString();
+  const due = `FROM commission_note_expenses x JOIN expenses e ON e.id=x.expense_id JOIN commission_notes c ON c.id=x.note_id
+    WHERE x.note_id=?1 AND c.received_date IS NOT NULL AND NOT EXISTS(SELECT 1 FROM expense_payments p WHERE p.expense_id=x.expense_id)`;
+  return [
+    // Correcting the received date moves the payments with it.
+    database.prepare('UPDATE expense_payments SET payment_date=(SELECT received_date FROM commission_notes WHERE id=?1) WHERE commission_note_id=?1 AND EXISTS(SELECT 1 FROM commission_notes WHERE id=?1 AND received_date IS NOT NULL)').bind(note.id),
+    database.prepare(`INSERT INTO expense_audit_logs(id,expense_id,action,details,actor_email,created_at)
+      SELECT lower(hex(randomblob(16))),x.expense_id,'PAID_BY_COMMISSION',json_object('commissionNote',c.note_number,'paymentDate',c.received_date),?2,?3 ${due}`).bind(note.id, email, now),
+    database.prepare(`INSERT INTO expense_payments(id,expense_id,amount_minor,payment_date,payment_method,reference_number,idempotency_key,created_by,created_at,commission_note_id)
+      SELECT lower(hex(randomblob(16))),x.expense_id,e.amount_minor,c.received_date,'COMMISSION',c.note_number,lower(hex(randomblob(16))),?2,?3,c.id ${due}`).bind(note.id, email, now),
+  ];
+}
+/** The commission was not received after all: its expenses are unpaid again and stay selected. */
+function unpayExpenses(database: D1Database, note: CommissionNote, email: string) {
+  const paid = `commission_note_id=?1 AND EXISTS(SELECT 1 FROM commission_notes WHERE id=?1 AND received_date IS NULL)`;
+  return [
+    database.prepare(`INSERT INTO expense_audit_logs(id,expense_id,action,details,actor_email,created_at)
+      SELECT lower(hex(randomblob(16))),expense_id,'COMMISSION_PAYMENT_REMOVED',json_object('commissionNote',reference_number),?2,?3 FROM expense_payments WHERE ${paid}`).bind(note.id, email, new Date().toISOString()),
+    // Files linked to the payment stay on the expense.
+    database.prepare(`UPDATE expense_attachments SET payment_id=NULL WHERE payment_id IN (SELECT id FROM expense_payments WHERE ${paid})`).bind(note.id),
+    database.prepare(`DELETE FROM expense_payments WHERE ${paid}`).bind(note.id),
+  ];
+}
 commissionRoutes.post('/:id/received', async (c) => {
   const { receivedDate } = commissionReceivedInput.parse(await c.req.json());
   const note = await getNote(c.env, c.req.param('id'));
@@ -241,9 +306,11 @@ commissionRoutes.post('/:id/received', async (c) => {
   // Receiving freezes the shares; correcting the date keeps them.
   const shares = receivedDate ? JSON.stringify(note.shares) : null;
   // Guarded by the selection the shares were worked out from.
-  const updated = await c.env.DB.prepare('UPDATE commission_notes SET received_date=?,received_by=?,shares=? WHERE id=? AND excluded_sales=?')
-    .bind(receivedDate, receivedDate ? c.get('email') : '', shares, note.id, JSON.stringify(note.excluded))
-    .run();
+  const [updated] = await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE commission_notes SET received_date=?,received_by=?,shares=? WHERE id=? AND excluded_sales=?')
+      .bind(receivedDate, receivedDate ? c.get('email') : '', shares, note.id, JSON.stringify(note.excluded)),
+    ...(receivedDate ? payExpenses : unpayExpenses)(c.env.DB, note, c.get('email')),
+  ]);
   if (!updated.meta.changes) fail(409, 'The amounts changed. Refresh and try again.');
   return c.json(await getNote(c.env, note.id));
 });
@@ -262,6 +329,33 @@ commissionRoutes.put('/:id/recipients', async (c) => {
   await c.env.DB.prepare('INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) VALUES(?,?,?,?,?,?,?)')
     .bind(crypto.randomUUID(), 'commission_note', note.id, 'updated', `Salespeople left out: ${excluded.join(', ') || 'none'}`, c.get('email'), new Date().toISOString())
     .run();
+  return c.json(await getNote(c.env, note.id));
+});
+/** Unpaid expenses that can still be taken off this note's commission. */
+commissionRoutes.get('/:id/expenses', async (c) => c.json(await noteExpenses(c.env.DB, c.req.param('id'), false)));
+commissionRoutes.put('/:id/expenses/:expenseId', async (c) => {
+  const note = await getNote(c.env, c.req.param('id'));
+  const expenseId = c.req.param('expenseId');
+  if (note.expenses.some((expense) => expense.id === expenseId)) return c.json(note);
+  const now = new Date().toISOString();
+  const [added] = await c.env.DB.batch([
+    c.env.DB.prepare('INSERT INTO commission_note_expenses(expense_id,note_id,amount_minor,created_by,created_at) SELECT id,?,converted_thb_minor,?,? FROM expenses WHERE id=?')
+      .bind(note.id, c.get('email'), now, expenseId),
+    c.env.DB.prepare("INSERT INTO expense_audit_logs(id,expense_id,action,details,actor_email,created_at) SELECT ?,id,'COMMISSION_SELECTED',?,?,? FROM expenses WHERE id=?")
+      .bind(crypto.randomUUID(), JSON.stringify({ commissionNote: note.noteNumber }), c.get('email'), now, expenseId),
+  ]).catch(expenseConflict);
+  if (!added.meta.changes) fail(404, 'Expense not found.');
+  return c.json(await getNote(c.env, note.id));
+});
+commissionRoutes.delete('/:id/expenses/:expenseId', async (c) => {
+  const note = await getNote(c.env, c.req.param('id'));
+  const expenseId = c.req.param('expenseId');
+  if (!note.expenses.some((expense) => expense.id === expenseId)) return c.json(note);
+  await c.env.DB.batch([
+    c.env.DB.prepare('DELETE FROM commission_note_expenses WHERE note_id=? AND expense_id=?').bind(note.id, expenseId),
+    c.env.DB.prepare("INSERT INTO expense_audit_logs(id,expense_id,action,details,actor_email,created_at) VALUES(?,?,'COMMISSION_REMOVED',?,?,?)")
+      .bind(crypto.randomUUID(), expenseId, JSON.stringify({ commissionNote: note.noteNumber }), c.get('email'), new Date().toISOString()),
+  ]).catch(expenseConflict);
   return c.json(await getNote(c.env, note.id));
 });
 /** Throws away manual edits and reads the figures from the invoice and Inventory again. */

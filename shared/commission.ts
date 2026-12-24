@@ -100,7 +100,8 @@ export function pendingCommissions(notes: CommissionListItem[]) {
   const pending = notes.filter((note) => note.status === 'PENDING');
   return {
     count: pending.length,
-    total: pending.reduce((sum, note) => sum + Math.round(note.commission * 100), 0) / 100,
+    // The money still to come in: the expenses are paid out of it afterwards.
+    total: pending.reduce((sum, note) => sum + Math.round(note.commission * 100) + Math.round(note.deducted * 100), 0) / 100,
     oldestDays: pending.reduce((max, note) => Math.max(max, note.daysWaiting ?? 0), 0),
   };
 }
@@ -115,7 +116,10 @@ export type CommissionListItem = {
   /** Sale amount before VAT, after discount, including charges. */
   sale: number;
   profit: number;
+  /** Final commission, after the selected company expenses: what is shared and reported. */
   commission: number;
+  /** Company expenses already taken off {@link commission}. */
+  deducted: number;
   edited: boolean;
   /** Bangkok date every invoice line was delivered; null while delivery is incomplete. */
   deliveredDate: string | null;
@@ -172,7 +176,23 @@ export const commissionPayoutInput = z
 export const commissionImageLimit = 5;
 export const commissionImageMaxBytes = 10 * 1024 * 1024;
 export type CommissionImage = { id: string; fileName: string; mimeType: string; fileSize: number; createdBy: string; createdAt: string };
+/** A company expense that is, or can be, taken off a note's commission. */
+export type CommissionExpense = {
+  id: string;
+  expenseNumber: string;
+  expenseDate: string;
+  description: string;
+  vendor: string;
+  categoryName: string;
+  dueDate: string | null;
+  /** Full amount in THB. */
+  amount: number;
+  /** Allocated to a product of this invoice, so probably already in the note's cost. */
+  inCost: boolean;
+};
 export type CommissionNote = CommissionListItem & {
+  /** Expenses selected on this note; paid once the commission is received. */
+  expenses: CommissionExpense[];
   data: CommissionData;
   /** Photos attached to the note (max {@link commissionImageLimit}). */
   images: CommissionImage[];
