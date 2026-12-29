@@ -1649,5 +1649,13 @@
   "COMMISSION_SELECTED": "เลือกไว้ในใบคอม",
   "COMMISSION_REMOVED": "นำออกจากใบคอม",
   "PAID_BY_COMMISSION": "ชำระด้วยใบคอม",
-  "COMMISSION_PAYMENT_REMOVED": "ยกเลิกการชำระด้วยใบคอม"
+  "COMMISSION_PAYMENT_REMOVED": "ยกเลิกการชำระด้วยใบคอม",
+  "Sales (including VAT)": "ยอดขาย (รวม VAT)",
+  "Products and expenses": "ทุนสินค้าและค่าใช้จ่าย",
+  "VAT to remit": "VAT นำส่งสรรพากร",
+  "VAT to remit (cost)": "VAT นำส่งสรรพากร (ต้นทุน)",
+  "Customer paid": "ลูกค้าชำระจริง",
+  "from the invoice": "จากใบแจ้งหนี้",
+  "Withholding tax (cost)": "หัก ณ ที่จ่าย (ต้นทุน)",
+  "The sales in this note do not match the invoice. Difference:": "ยอดขายในใบนี้ไม่ตรงกับใบแจ้งหนี้ ต่างกัน"
 }

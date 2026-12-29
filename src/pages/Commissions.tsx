@@ -242,6 +242,10 @@ export function CommissionPage() {
   if (!note) return error ? <ErrorBox message={error} /> : <Loading />;
   const draft = form ?? note.data;
   const totals = calculateCommission(draft);
+  const baht = (value: number) => Math.round(value * 100) / 100;
+  // VAT is collected with the sale and remitted: in the sales and in the cost alike.
+  const paid = baht(totals.sale + note.invoice.vat);
+  const sales = baht(paid + totals.withholdingTax);
   const finalCommission = (totals.commissionMinor - Math.round(note.deducted * 100)) / 100;
   const change = (patch: Partial<CommissionData>) => { setSaved(false); setForm({ ...draft, ...patch }); };
   const changeLine = (index: number, patch: Partial<CommissionData['lines'][number]>) =>
@@ -269,8 +273,10 @@ export function CommissionPage() {
     if (window.confirm(t('Replace your edits with the figures from the invoice and Inventory?')))
       void run(() => api(`/commissions/${note.id}/reset`, { method: 'POST' }));
   };
-  const figure = (label: string, key: 'charges' | 'discount' | 'vatIncluded' | 'transportCost' | 'repairCost' | 'otherCost' | 'ratePercent') =>
+  const figure = (label: string, key: 'discount' | 'transportCost' | 'repairCost' | 'otherCost' | 'ratePercent') =>
     <Field label={t(label)}><Amount label={t(label)} value={draft[key]} onChange={(value) => change({ [key]: value })} /></Field>;
+  const fromInvoice = (label: string, value: number) =>
+    <Field label={`${t(label)} (${t('from the invoice')})`}><input className="commission-from-invoice" type="text" readOnly value={money(value)} /></Field>;
   const override = (label: string, key: 'profitOverride' | 'commissionOverride', calculated: number) => <div>
     <label className="quotation-check"><input type="checkbox" checked={draft[key] !== null} onChange={(e) => change({ [key]: e.target.checked ? calculated : null })} />{t(label)}</label>
     {draft[key] !== null && <Amount label={t(label)} allowNegative={key === 'profitOverride'} value={draft[key]} onChange={(value) => change({ [key]: value })} />}
@@ -311,14 +317,15 @@ export function CommissionPage() {
           <button type="button" onClick={() => change({ lines: [...draft.lines, { name: '', sku: '', sale: 0, cost: 0 }] })}><Plus size={16} />{t('Add line')}</button>
         </section>
         <section className="panel quotation-section"><h2>{t('Sales adjustments (add / deduct)')}</h2><div className="form-grid">
-          {figure('Delivery, installation and other charges', 'charges')}
+          {fromInvoice('Delivery, installation and other charges', draft.charges)}
           {figure('Special discount', 'discount')}
-          {figure('VAT included in prices', 'vatIncluded')}
         </div></section>
         <section className="panel quotation-section"><h2>{t('Cost')}</h2><div className="form-grid">
           {figure('Transport cost', 'transportCost')}
           {figure('Repair cost', 'repairCost')}
           {figure('Other expenses', 'otherCost')}
+          {fromInvoice('VAT to remit', note.invoice.vat)}
+          {fromInvoice('Withholding tax', totals.withholdingTax)}
         </div></section>
         <section className="panel quotation-section"><h2>{t('Commission')}</h2>
           <div className="form-grid">{figure('Commission rate (%)', 'ratePercent')}</div>
@@ -330,8 +337,19 @@ export function CommissionPage() {
         <CommissionRecipients note={note} commission={finalCommission} onChange={reload} />
         <CommissionImages note={note} onChange={reload} />
       </div>
-      <aside className="panel quotation-summary"><h2>{t('Summary')}</h2>
-        {([['Sales (before VAT)', totals.sale], ['Total cost', totals.cost], ['Profit', totals.profit], ['Owner share', totals.ownerShare]] as const).map(([label, value]) =>
+      <aside className="panel quotation-summary">
+        <h2>{t('Summary')}</h2>
+        {sales !== note.invoice.grandTotal && <p className="commission-mismatch" role="status">
+          {t('The sales in this note do not match the invoice. Difference:')} {money(baht(sales - note.invoice.grandTotal))}
+        </p>}
+        {([
+          [note.invoice.vat ? 'Sales (including VAT)' : 'Sales amount', sales],
+          ...(totals.withholdingTax ? [['Withholding tax', -totals.withholdingTax], ['Customer paid', paid]] as const : []),
+          ...(note.invoice.vat || totals.withholdingTax ? [['Products and expenses', baht(totals.cost - totals.withholdingTax)]] as const : []),
+          ...(note.invoice.vat ? [['VAT to remit (cost)', note.invoice.vat]] as const : []),
+          ...(totals.withholdingTax ? [['Withholding tax (cost)', totals.withholdingTax]] as const : []),
+          ['Total cost', baht(totals.cost + note.invoice.vat)], ['Profit', totals.profit], ['Owner share', totals.ownerShare],
+        ] as const).map(([label, value]) =>
           <div className="quotation-summary-line" key={label}><span>{t(label)}</span><strong>{money(value)}</strong></div>)}
         {note.deducted > 0 && <>
           <div className="quotation-summary-line"><span>{t('Commission before deductions')}</span><strong>{money(totals.commission)}</strong></div>

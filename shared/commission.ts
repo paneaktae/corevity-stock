@@ -24,6 +24,8 @@ export const commissionData = z
     discount: amount,
     /** VAT contained in the prices above (tax-inclusive invoices only). */
     vatIncluded: amount,
+    /** Tax the customer withheld: off the sale and also a cost, as the owner agreed; notes saved before this field have none. */
+    withholdingTax: amount.default(0),
     transportCost: amount,
     repairCost: amount,
     otherCost: amount,
@@ -35,21 +37,27 @@ export const commissionData = z
     notes: z.string().trim().max(5000),
   })
   .strict();
-export type CommissionData = z.infer<typeof commissionData>;
+/** As stored: older notes have no withholding tax. */
+export type CommissionData = Omit<z.infer<typeof commissionData>, 'withholdingTax'> & { withholdingTax?: number };
 
 /** All amounts in THB; calculated in satang to avoid rounding drift. */
 export function calculateCommission(data: CommissionData) {
   const minor = (value: number) => Math.round(value * 100);
+  // Deliberately counted twice, the way the commission is settled: the sale is what the
+  // customer really paid, and the tax is a cost as well.
+  const withholdingMinor = minor(data.withholdingTax ?? 0);
   const saleMinor =
     data.lines.reduce((sum, line) => sum + minor(line.sale), 0) +
     minor(data.charges) -
     minor(data.discount) -
-    minor(data.vatIncluded);
+    minor(data.vatIncluded) -
+    withholdingMinor;
   const costMinor =
     data.lines.reduce((sum, line) => sum + minor(line.cost), 0) +
     minor(data.transportCost) +
     minor(data.repairCost) +
-    minor(data.otherCost);
+    minor(data.otherCost) +
+    withholdingMinor;
   const profitMinor =
     data.profitOverride === null ? saleMinor - costMinor : minor(data.profitOverride);
   // A loss earns no commission.
@@ -58,7 +66,9 @@ export function calculateCommission(data: CommissionData) {
       ? Math.round((Math.max(0, profitMinor) * data.ratePercent) / 100)
       : minor(data.commissionOverride);
   return {
+    /** Before VAT, after withholding tax. */
     sale: saleMinor / 100,
+    withholdingTax: withholdingMinor / 100,
     cost: costMinor / 100,
     profit: profitMinor / 100,
     commission: commissionMinor / 100,
@@ -190,10 +200,16 @@ export type CommissionExpense = {
   /** Allocated to a product of this invoice, so probably already in the note's cost. */
   inCost: boolean;
 };
+/**
+ * The invoice's totals. The note page adds the VAT to both the sale and the cost, so the
+ * profit is the same as from the sale before VAT that {@link calculateCommission} uses.
+ */
+export type CommissionInvoice = { grandTotal: number; vat: number };
 export type CommissionNote = CommissionListItem & {
   /** Expenses selected on this note; paid once the commission is received. */
   expenses: CommissionExpense[];
   data: CommissionData;
+  invoice: CommissionInvoice;
   /** Photos attached to the note (max {@link commissionImageLimit}). */
   images: CommissionImage[];
   updatedAt: string;

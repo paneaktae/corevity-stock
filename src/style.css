@@ -4862,3 +4862,6 @@ html[data-theme='dark'] .commission-expenses .commission-expense-warning { color
 .commission-recipients label { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .commission-recipients span { display: flex; gap: 12px; align-items: baseline; flex: none; }
 .commission-recipients small { color: var(--muted-text); }
+.commission-mismatch { margin: 0 0 8px; padding: 9px 11px; border: 1px solid #f5d9a8; border-radius: 8px; background: #fff7e6; color: #8a5a00; font-size: 12px; line-height: 1.5; }
+html[data-theme='dark'] .commission-mismatch { background: #3d3218; color: #f3cf7f; border-color: #725c34; }
+input.commission-from-invoice { background: var(--border); cursor: default; }

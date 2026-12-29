@@ -24,6 +24,7 @@ import {
   type CommissionData,
   type CommissionExpense,
   type CommissionImage,
+  type CommissionInvoice,
   type CommissionListItem,
   type CommissionNote,
   type CommissionShare,
@@ -46,6 +47,8 @@ type SourceInvoice = {
   installation_fee_minor: number;
   other_charges_minor: number;
   vat_minor: number;
+  wht_enabled: number;
+  wht_minor: number;
   vat_enabled: number;
   tax_mode: string;
 };
@@ -56,6 +59,13 @@ type SourceLine = {
   purchase_cost: number | null;
   allocated_minor: number;
 };
+
+/** Always the invoice's own figures; they cannot be typed in on the note. */
+const invoiceFees = (invoice: SourceInvoice) => ({
+  charges: (invoice.delivery_fee_minor + invoice.installation_fee_minor + invoice.other_charges_minor) / 100,
+  vatIncluded: invoice.vat_enabled && invoice.tax_mode === 'INCLUSIVE' ? invoice.vat_minor / 100 : 0,
+  withholdingTax: invoice.wht_enabled ? invoice.wht_minor / 100 : 0,
+});
 
 /** The figures of a paid invoice, as the starting point of its commission note. */
 async function figuresFromInvoice(database: D1Database, invoice: SourceInvoice): Promise<CommissionData> {
@@ -78,10 +88,8 @@ async function figuresFromInvoice(database: D1Database, invoice: SourceInvoice):
       sale: line.line_total_minor / 100,
       cost: line.purchase_cost ?? 0,
     })),
-    charges:
-      (invoice.delivery_fee_minor + invoice.installation_fee_minor + invoice.other_charges_minor) / 100,
+    ...invoiceFees(invoice),
     discount: invoice.discount_minor / 100,
-    vatIncluded: invoice.vat_enabled && invoice.tax_mode === 'INCLUSIVE' ? invoice.vat_minor / 100 : 0,
     transportCost: 0,
     repairCost: 0,
     // Expenses already allocated to these products in Expenses.
@@ -93,7 +101,7 @@ async function figuresFromInvoice(database: D1Database, invoice: SourceInvoice):
   };
 }
 
-const SOURCE_COLUMNS = `i.id, ${PAID_DATE} AS paid_date, i.discount_minor, i.delivery_fee_minor, i.installation_fee_minor, i.other_charges_minor, i.vat_minor, i.vat_enabled, i.tax_mode`;
+const SOURCE_COLUMNS = `i.id, ${PAID_DATE} AS paid_date, i.discount_minor, i.delivery_fee_minor, i.installation_fee_minor, i.other_charges_minor, i.vat_minor, i.vat_enabled, i.tax_mode, i.wht_enabled, i.wht_minor`;
 
 /**
  * Creates the missing notes for paid THB invoices. Runs when an invoice is paid,
@@ -118,6 +126,39 @@ export async function ensureCommissionNotes(database: D1Database) {
       )
       .bind(crypto.randomUUID(), year, year, invoice.id, JSON.stringify(data), totals.profitMinor, totals.commissionMinor, now, now)
       .run();
+  }
+  await syncInvoiceFees(database);
+}
+
+/** Brings the fees and taxes of notes whose commission is not received yet in line with their invoice. */
+async function syncInvoiceFees(database: D1Database) {
+  const open = await database
+    .prepare(
+      `SELECT ${SOURCE_COLUMNS}, c.id AS note_id, c.note_number, c.data FROM commission_notes c JOIN invoices i ON i.id=c.invoice_id
+       WHERE c.received_date IS NULL AND (
+         ROUND(json_extract(c.data,'$.charges')*100) <> i.delivery_fee_minor+i.installation_fee_minor+i.other_charges_minor
+         OR ROUND(json_extract(c.data,'$.vatIncluded')*100) <> CASE WHEN i.vat_enabled=1 AND i.tax_mode='INCLUSIVE' THEN i.vat_minor ELSE 0 END
+         OR ROUND(COALESCE(json_extract(c.data,'$.withholdingTax'),0)*100) <> CASE WHEN i.wht_enabled=1 THEN i.wht_minor ELSE 0 END)`,
+    )
+    .all<SourceInvoice & { note_id: string; note_number: string; data: string }>();
+  for (const row of open.results) {
+    const data = { ...(JSON.parse(row.data) as CommissionData), ...invoiceFees(row) };
+    const totals = calculateCommission(data);
+    const now = new Date().toISOString();
+    try {
+      // The old figures in the condition keep an edit saved in the meantime.
+      await database.batch([
+        database
+          .prepare('INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) SELECT ?,?,id,?,?,?,? FROM commission_notes WHERE id=? AND received_date IS NULL AND data=?')
+          .bind(crypto.randomUUID(), 'commission_note', 'updated', `${row.note_number}: fees and taxes taken from the invoice`, 'system', now, row.note_id, row.data),
+        database
+          .prepare('UPDATE commission_notes SET data=?,profit_minor=?,commission_minor=?,updated_at=? WHERE id=? AND received_date IS NULL AND data=?')
+          .bind(JSON.stringify(data), totals.profitMinor, totals.commissionMinor, now, row.note_id, row.data),
+      ]);
+    } catch (error) {
+      // Selected expenses need the present commission: the note stays as it is and shows the difference.
+      if (!String(error).includes('Expenses exceed the commission')) throw error;
+    }
   }
 }
 
@@ -203,6 +244,13 @@ async function noteExpenses(database: D1Database, noteId: string, selected: bool
     categoryName: row.category_name, dueDate: row.due_date, amount: row.amount_minor / 100, inCost: !!row.in_cost,
   }));
 }
+async function invoicePayment(database: D1Database, invoiceId: string): Promise<CommissionInvoice> {
+  const row = (await database
+    .prepare('SELECT grand_total_minor AS total, CASE WHEN vat_enabled=1 THEN vat_minor ELSE 0 END AS vat FROM invoices WHERE id=?')
+    .bind(invoiceId)
+    .first<{ total: number; vat: number }>())!;
+  return { grandTotal: row.total / 100, vat: row.vat / 100 };
+}
 async function getNote(env: Bindings, noteId: string): Promise<CommissionNote> {
   const database = env.DB;
   const row = await database.prepare(`${noteSql} WHERE c.id=?`).bind(noteId).first<NoteRow>();
@@ -214,6 +262,7 @@ async function getNote(env: Bindings, noteId: string): Promise<CommissionNote> {
   return {
     ...toListItem(row, await currentShares(env)),
     data: JSON.parse(row.data) as CommissionData,
+    invoice: await invoicePayment(database, row.invoice_id),
     expenses: row.deducted_minor ? await noteExpenses(database, noteId, true) : [],
     images: images.results.map((image): CommissionImage => ({
       id: image.id, fileName: image.file_name, mimeType: image.mime_type, fileSize: image.file_size, createdBy: image.created_by, createdAt: image.created_at,
@@ -266,7 +315,8 @@ commissionRoutes.patch('/:id', async (c) => {
   const data = commissionData.parse(await c.req.json());
   const note = await getNote(c.env, c.req.param('id'));
   if (note.payouts.length) fail(409, PAID_NOTE);
-  await save(c.env.DB, note.id, data, true, c.get('email'));
+  const invoice = (await c.env.DB.prepare(`SELECT ${SOURCE_COLUMNS} FROM invoices i WHERE i.id=?`).bind(note.invoiceId).first<SourceInvoice>())!;
+  await save(c.env.DB, note.id, { ...data, ...invoiceFees(invoice) }, true, c.get('email'));
   return c.json(await getNote(c.env, note.id));
 });
 /**

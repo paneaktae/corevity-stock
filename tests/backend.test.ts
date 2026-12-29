@@ -10,7 +10,7 @@ import { digest } from '../worker/auth';
 import type { ChatMessage } from '../shared/schemas';
 import type { Quotation } from '../shared/quotations';
 import type { Invoice } from '../shared/invoices';
-import { commissionShareAmount, commissionState, pendingCommissions, redistributeShares, salesCommissionSummary, type CommissionExpense, type CommissionListItem, type CommissionNote } from '../shared/commission';
+import { calculateCommission, commissionShareAmount, commissionState, pendingCommissions, redistributeShares, salesCommissionSummary, type CommissionExpense, type CommissionListItem, type CommissionNote } from '../shared/commission';
 let mf: Miniflare;
 let publicCatalogWorker: {
   fetch: (
@@ -3970,7 +3970,7 @@ describe('commission notes', () => {
     edited: boolean;
     data: Record<string, unknown> & { lines: { sale: number; cost: number }[] };
   };
-  async function paidInvoice() {
+  async function paidInvoice(extra: Record<string, unknown> = {}) {
     const buyer = await customer();
     const item = await product('Commission Item');
     const quoted = await request('/quotations', 'POST', {
@@ -3990,6 +3990,7 @@ describe('commission notes', () => {
       deliveryTerms: '',
       warrantyTerms: '',
       notes: '',
+      ...extra,
     });
     const quote = await json<Quotation>(quoted);
     const invoice = await json<Invoice>(await request('/invoices', 'POST', { quotationId: quote.id }));
@@ -4170,6 +4171,38 @@ describe('commission notes', () => {
     const reset = await json<Note>(await request(`/commissions/${id}/reset`, 'POST'));
     expect(reset.profit).toBe(1050);
     expect(reset.edited).toBe(false);
+  });
+
+  it('takes fees and withholding tax from the invoice, taking the tax off the sale and adding it to the cost', async () => {
+    // 3% of the 200 delivery fee.
+    const invoice = await paidInvoice({ whtEnabled: true });
+    const id = (await json<Note[]>(await request('/commissions'))).find((note) => note.invoiceId === invoice.id)!.id;
+    const note = await json<Note>(await request(`/commissions/${id}`));
+    expect(note.data.withholdingTax).toBe(6);
+    expect(note).toMatchObject({ sale: 1144, profit: 1038, commission: 155.7 });
+    expect((note as unknown as CommissionNote).invoice).toEqual({ grandTotal: 1230.5, vat: 80.5 });
+    expect(calculateCommission(note.data as unknown as CommissionNote['data'])).toMatchObject({ sale: 1144, cost: 106 });
+    // VAT-inclusive prices match the invoice as well.
+    const inclusive = await noteOf((await paidInvoice({ whtEnabled: true, taxMode: 'INCLUSIVE' })).id);
+    expect(calculateCommission(inclusive.data).sale + 6 + inclusive.invoice.vat).toBeCloseTo(inclusive.invoice.grandTotal, 2);
+    // The invoice wins over figures sent for the fees and the tax.
+    expect(await json<Note>(await request(`/commissions/${id}`, 'PATCH', { ...note.data, charges: 0, withholdingTax: 0, transportCost: 100 }))).toMatchObject({ sale: 1144, profit: 938 });
+    // A note saved before the field existed, with its fees removed, is corrected when the notes are opened.
+    const { withholdingTax: _tax, ...older } = note.data;
+    await (await mf.getD1Database('DB')).prepare('UPDATE commission_notes SET data=?,profit_minor=85000,commission_minor=12750 WHERE id=?').bind(JSON.stringify({ ...older, charges: 0 }), id).run();
+    expect(await json<Note>(await request(`/commissions/${id}`))).toMatchObject({ sale: 950, profit: 850, commission: 127.5 });
+    expect((await json<Note[]>(await request('/commissions'))).find((item) => item.id === id)).toMatchObject({ sale: 1144, profit: 1038, commission: 155.7 });
+    // A received note keeps what was agreed.
+    expect((await request(`/commissions/${id}/received`, 'POST', { receivedDate: '2026-01-05' })).status).toBe(200);
+    await (await mf.getD1Database('DB')).prepare('UPDATE commission_notes SET data=?,profit_minor=85000,commission_minor=12750 WHERE id=?').bind(JSON.stringify({ ...older, charges: 0 }), id).run();
+    expect((await json<Note[]>(await request('/commissions'))).find((item) => item.id === id)).toMatchObject({ profit: 850, commission: 127.5 });
+    expect((await request(`/commissions/${id}/received`, 'POST', { receivedDate: null })).status).toBe(200);
+    expect(await json<Note>(await request(`/commissions/${id}/reset`, 'POST'))).toMatchObject({ profit: 1038, commission: 155.7 });
+    // Off the sale and in the cost: 109,700 - 62,300.
+    expect(calculateCommission({
+      lines: [{ name: '', sku: '', sale: 100000, cost: 60000 }], charges: 10000, discount: 0, vatIncluded: 0, withholdingTax: 300,
+      transportCost: 2000, repairCost: 0, otherCost: 0, ratePercent: 15, profitOverride: null, commissionOverride: null, notes: '',
+    })).toMatchObject({ sale: 109700, cost: 62300, profit: 47400, commission: 7110 });
   });
 
   type ExpenseView = { id: string; expenseNumber: string; status: string; outstanding: number; commissionNote: { id: string; noteNumber: string } | null };
