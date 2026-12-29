@@ -1655,6 +1655,9 @@
   "VAT to remit": "VAT นำส่งสรรพากร",
   "VAT to remit (cost)": "VAT นำส่งสรรพากร (ต้นทุน)",
   "Customer paid": "ลูกค้าชำระจริง",
+  "Total received": "รวมที่ได้รับ",
+  "Remaining balance, recorded when marked paid": "ชำระยอดที่เหลือครบแล้ว (ระบบบันทึก)",
+  "The remaining balance will be recorded as received today:": "ระบบจะบันทึกว่าได้รับยอดคงเหลือแล้ววันนี้:",
   "from the invoice": "จากใบแจ้งหนี้",
   "Withholding tax (cost)": "หัก ณ ที่จ่าย (ต้นทุน)",
   "The sales in this note do not match the invoice. Difference:": "ยอดขายในใบนี้ไม่ตรงกับใบแจ้งหนี้ ต่างกัน"

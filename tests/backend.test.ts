@@ -9,7 +9,7 @@ import { generateSkus, nextSku } from '../worker/services/sku';
 import { digest } from '../worker/auth';
 import type { ChatMessage } from '../shared/schemas';
 import type { Quotation } from '../shared/quotations';
-import type { Invoice } from '../shared/invoices';
+import { REMAINING_BALANCE_NOTE, type Invoice } from '../shared/invoices';
 import { calculateCommission, commissionShareAmount, commissionState, pendingCommissions, redistributeShares, salesCommissionSummary, type CommissionExpense, type CommissionListItem, type CommissionNote } from '../shared/commission';
 let mf: Miniflare;
 let publicCatalogWorker: {
@@ -2613,6 +2613,38 @@ describe('invoice workflow', () => {
     expect(saved.deposits.reduce((sum, d) => sum + Math.round(d.amount * 100), 0)).toBe(Math.round(saved.netPayable * 100));
     expect((await setStatus(invoice.id, 'PAYMENT_COMPLETE')).status).toBe(200);
     expect((await addDeposit({ amount: 1 })).status).toBe(409);
+  });
+
+  it('records the rest as received today when a deposit invoice is marked paid', async () => {
+    const buyer = await customer();
+    const paid = async (deposit?: number) => {
+      const item = await product('Invoice Rest');
+      const invoice = await invoiceFor((await quoteFor(buyer.id, [item.id])).id);
+      await setStatus(invoice.id, 'ISSUED');
+      if (deposit) await request(`/invoices/${invoice.id}/status`, 'POST', { status: 'DEPOSIT_COMPLETE', depositAmount: deposit });
+      return json<Invoice>(await setStatus(invoice.id, 'PAYMENT_COMPLETE'));
+    };
+    const saved = await paid(100);
+    const today = new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
+    expect(saved.depositAmount).toBe(saved.netPayable);
+    expect(saved.deposits).toHaveLength(2);
+    expect(saved.deposits.find((d) => d.note === REMAINING_BALANCE_NOTE)).toMatchObject({ amount: saved.netPayable - 100, receivedDate: today });
+    // Paid in one go, or already in full by deposits: nothing to add.
+    expect((await paid()).deposits).toEqual([]);
+    expect((await paid(saved.netPayable)).deposits).toHaveLength(1);
+
+    // Invoices paid before this existed are completed by the migration, once.
+    const db = await mf.getD1Database('DB');
+    await db.batch([
+      db.prepare('DELETE FROM invoice_deposits WHERE invoice_id=? AND note=?').bind(saved.id, REMAINING_BALANCE_NOTE),
+      db.prepare('UPDATE invoices SET deposit_minor=10000 WHERE id=?').bind(saved.id),
+      db.prepare("UPDATE invoice_status_history SET created_at='2026-12-21T18:00:00.000Z' WHERE invoice_id=? AND to_status='PAYMENT_COMPLETE'").bind(saved.id),
+    ]);
+    const migration = readFileSync('drizzle/migrations/0075_paid_invoice_remaining_balance.sql', 'utf8').replace(/^--.*$/gm, '').replace(/\n/g, ' ');
+    for (const sql of migration.split(';').filter((part) => part.trim())) await db.prepare(sql).run();
+    const fixed = await json<Invoice>(await request(`/invoices/${saved.id}`));
+    expect(fixed.depositAmount).toBe(saved.netPayable);
+    expect(fixed.deposits.find((d) => d.note === REMAINING_BALANCE_NOTE)).toMatchObject({ amount: saved.netPayable - 100, receivedDate: '2026-12-22' });
   });
 
   it('corrects and removes deposits while keeping the total in step', async () => {

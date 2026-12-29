@@ -10,6 +10,7 @@ import {
   invoiceUpdateInput,
   invoiceDepositInput,
   type InvoiceDeposit,
+  REMAINING_BALANCE_NOTE,
   invoiceBalanceMinor,
   invoiceDueSoonDays,
   invoiceDueState,
@@ -769,7 +770,8 @@ invoiceRoutes.patch('/:id', async (c) => {
 /**
  * Changes invoice status and the stock it controls in one D1 batch:
  * DEPOSIT_COMPLETE reserves every product for the invoice's customer,
- * PAYMENT_COMPLETE sells every product, and cancelling after the deposit
+ * PAYMENT_COMPLETE sells every product and records what was left after the
+ * deposits as received that day, and cancelling after the deposit
  * releases the invoice's reservations. Nothing changes if any product cannot.
  */
 invoiceRoutes.post('/:id/status', async (c) => {
@@ -801,6 +803,12 @@ invoiceRoutes.post('/:id/status', async (c) => {
       fail(422, 'Deposit cannot be more than the net payable.');
   }
 
+  const remainingMinor =
+    next === 'PAYMENT_COMPLETE' && row.status === 'DEPOSIT_COMPLETE'
+      ? Math.max(0, row.grand_total_minor - (row.wht_minor ?? 0) - row.deposit_minor)
+      : 0;
+  depositMinor += remainingMinor;
+
   const email = authEmail(c);
   const now = timestamp();
   // Every statement after the status update only runs if this request made it.
@@ -808,8 +816,9 @@ invoiceRoutes.post('/:id/status', async (c) => {
   const guardArgs = [invoiceId, next, now] as const;
   const statements: D1PreparedStatement[] = [
     database
-      .prepare('UPDATE invoices SET status=?,deposit_minor=?,updated_at=? WHERE id=? AND status=?')
-      .bind(next, depositMinor, now, invoiceId, row.status),
+      // The unchanged deposit total keeps out a deposit recorded in the meantime.
+      .prepare('UPDATE invoices SET status=?,deposit_minor=?,updated_at=? WHERE id=? AND status=? AND deposit_minor=?')
+      .bind(next, depositMinor, now, invoiceId, row.status, row.deposit_minor),
     database
       .prepare(
         `INSERT INTO invoice_status_history(id,invoice_id,from_status,to_status,changed_by,created_at) SELECT ?,?,?,?,?,? WHERE ${guard}`,
@@ -838,6 +847,19 @@ invoiceRoutes.post('/:id/status', async (c) => {
           `INSERT INTO invoice_deposits(id,invoice_id,amount_minor,received_date,note,created_by,created_at) SELECT ?,?,?,?,'',?,? WHERE ${guard}`,
         )
         .bind(id(), invoiceId, depositMinor, todayBangkok(), email, now, ...guardArgs),
+    );
+  if (remainingMinor > 0)
+    statements.push(
+      database
+        .prepare(
+          `INSERT INTO invoice_deposits(id,invoice_id,amount_minor,received_date,note,created_by,created_at) SELECT ?,?,?,?,?,?,? WHERE ${guard}`,
+        )
+        .bind(id(), invoiceId, remainingMinor, todayBangkok(), REMAINING_BALANCE_NOTE, email, now, ...guardArgs),
+      database
+        .prepare(
+          `INSERT INTO activities(id,entity_type,entity_id,action,description,user_email,created_at) SELECT ?,?,?,?,?,?,? WHERE ${guard}`,
+        )
+        .bind(id(), 'invoice', invoiceId, 'deposit_recorded', `Invoice ${row.invoice_number}: remaining ${fromMinor(remainingMinor)} received (payment complete)`, email, now, ...guardArgs),
     );
   const productActivity = (productId: string, action: string, description: string) =>
     database

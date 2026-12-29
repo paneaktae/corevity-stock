@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, FileText, Paperclip, Pencil, Plus, Search, Trash2, Truck, Upload } from 'lucide-react';
 import { deliverableInvoiceStatuses } from '../../shared/delivery-notes';
 import {
+  REMAINING_BALANCE_NOTE,
   invoiceAttachmentLimit,
   invoiceAttachmentMaxBytes,
   invoiceStatuses,
@@ -53,6 +54,12 @@ const actionLabels: Record<InvoiceStatus, string> = {
   CANCELLED: 'Cancel invoice',
 };
 
+/** Still to collect; a paid invoice owes nothing, whatever its deposits add up to. */
+const balanceOf = (invoice: Invoice) =>
+  invoice.status === 'PAYMENT_COMPLETE' ? 0 : fromMinor(Math.max(0, toMinor(invoice.netPayable) - toMinor(invoice.depositAmount)));
+const receivedOf = (invoice: Invoice): [label: string, value: number] =>
+  invoice.status === 'PAYMENT_COMPLETE' ? ['Paid', invoice.netPayable] : ['Deposit', invoice.depositAmount];
+
 /** Status changes that move stock ask for confirmation first. */
 function confirmMessage(invoice: Invoice, next: InvoiceStatus) {
   const products = invoice.items
@@ -60,7 +67,14 @@ function confirmMessage(invoice: Invoice, next: InvoiceStatus) {
     .map((item) => `• ${item.sku} ${quotationItemTitle(item.productName, item.specification)}`)
     .join('\n');
   if (next === 'PAYMENT_COMPLETE')
-    return `${t('Mark the payment as complete? These products will be marked sold to')} ${customerName(invoice)}:\n\n${products}\n\n${t('This cannot be undone.')}`;
+    return [
+      `${t('Mark the payment as complete? These products will be marked sold to')} ${customerName(invoice)}:`,
+      products,
+      invoice.status === 'DEPOSIT_COMPLETE' && balanceOf(invoice) > 0
+        ? `${t('The remaining balance will be recorded as received today:')} ${formatCurrency(balanceOf(invoice), invoice.currency)}`
+        : '',
+      t('This cannot be undone.'),
+    ].filter(Boolean).join('\n\n');
   if (next === 'CANCELLED' && invoice.status === 'DEPOSIT_COMPLETE')
     return `${t('Cancel this invoice? The reservations for these products will be released:')}\n\n${products}`;
   if (next === 'CANCELLED') return t('Cancel this invoice?');
@@ -87,8 +101,8 @@ export function invoicePrintOptions(invoice: Invoice): PrintOptions {
     afterTotal:
       invoice.depositAmount > 0
         ? [
-            ['Deposit', invoice.depositAmount],
-            ['Balance due', fromMinor(Math.max(0, toMinor(invoice.netPayable) - toMinor(invoice.depositAmount)))],
+            receivedOf(invoice),
+            ['Balance due', balanceOf(invoice)],
           ]
         : [],
     hideStockNotes: true,
@@ -380,7 +394,8 @@ export function InvoicePage() {
     try { await api(`/invoices/${current.id}`, { method: 'DELETE' }); navigate('/invoices'); }
     catch (e) { setActionError((e as Error).message); setBusy(false); }
   }
-  const balance = fromMinor(Math.max(0, toMinor(invoice.netPayable) - toMinor(invoice.depositAmount)));
+  const balance = balanceOf(invoice);
+  const [receivedLabel, received] = receivedOf(invoice);
   const nextStatuses = invoiceTransitions[invoice.status];
   const Pdf = PdfPreview;
   return <>
@@ -407,18 +422,18 @@ export function InvoicePage() {
         {[[t('Subtotal'), invoice.subtotal], [t('Special discount'), -invoice.discount], [t('Delivery fee'), invoice.deliveryFee], [t('Installation fee'), invoice.installationFee], [t('Other charges'), invoice.otherCharges], ...(invoice.vatEnabled ? [[t('Before tax'), invoice.beforeTax] as [string, number], [`${t('VAT')} (${invoice.vatRate}%)`, invoice.vatAmount] as [string, number]] : [])].map(([label, value]) => <div key={String(label)}><span>{label}</span><strong>{formatCurrency(Number(value), invoice.currency)}</strong></div>)}
         <div className="quotation-grand-total"><span>{t('Grand total')}</span><strong>{formatCurrency(invoice.grandTotal, invoice.currency)}</strong></div>
         {invoice.whtEnabled && <><div><span>{t('Withholding tax')} ({invoice.whtRate}%)</span><strong>-{formatCurrency(invoice.whtAmount, invoice.currency)}</strong></div><div className="quotation-grand-total"><span>{t('Net payable')}</span><strong>{formatCurrency(invoice.netPayable, invoice.currency)}</strong></div></>}
-        {invoice.depositAmount > 0 && <><div><span>{t('Deposit')}</span><strong>{formatCurrency(invoice.depositAmount, invoice.currency)}</strong></div><div><span>{t('Balance due')}</span><strong>{formatCurrency(balance, invoice.currency)}</strong></div></>}
+        {invoice.depositAmount > 0 && <><div><span>{t(receivedLabel)}</span><strong>{formatCurrency(received, invoice.currency)}</strong></div><div><span>{t('Balance due')}</span><strong>{formatCurrency(balance, invoice.currency)}</strong></div></>}
       </div>
       {(invoice.deposits.length > 0 || invoice.status === 'DEPOSIT_COMPLETE') && <div className="invoice-deposits">
         <div className="section-heading"><h3>{t('Deposits received')}</h3>
           {invoice.status === 'DEPOSIT_COMPLETE' && balance > 0 && <button type="button" disabled={busy} onClick={() => { setActionError(''); setAskDeposit(true); }}><Plus size={16} />{t('Add a deposit')}</button>}
         </div>
-        {invoice.deposits.map((deposit) => <div key={deposit.id}><span>{date(deposit.receivedDate)}</span><strong>{formatCurrency(deposit.amount, invoice.currency)}</strong><small>{[deposit.note, deposit.createdBy].filter(Boolean).join(' · ')}</small>
+        {invoice.deposits.map((deposit) => <div key={deposit.id}><span>{date(deposit.receivedDate)}</span><strong>{formatCurrency(deposit.amount, invoice.currency)}</strong><small>{[deposit.note === REMAINING_BALANCE_NOTE ? t(REMAINING_BALANCE_NOTE) : deposit.note, deposit.createdBy].filter(Boolean).join(' · ')}</small>
           {invoice.status === 'DEPOSIT_COMPLETE' && <span className="deposit-row-actions">
             <button type="button" aria-label={t('Edit deposit')} title={t('Edit deposit')} disabled={busy} onClick={() => { setActionError(''); setEditDeposit(deposit); }}><Pencil size={14} /></button>
             {invoice.deposits.length > 1 && <button type="button" className="danger" aria-label={t('Remove this deposit?')} title={t('Remove this deposit?')} disabled={busy} onClick={() => void removeDeposit(deposit)}><Trash2 size={14} /></button>}
           </span>}</div>)}
-        <div className="invoice-deposits-total"><span>{t('Total deposits')}</span><strong>{formatCurrency(invoice.depositAmount, invoice.currency)}</strong></div>
+        <div className="invoice-deposits-total"><span>{t(invoice.status === 'PAYMENT_COMPLETE' ? 'Total received' : 'Total deposits')}</span><strong>{formatCurrency(invoice.depositAmount, invoice.currency)}</strong></div>
       </div>}
       <PaymentInfo company={invoice.company} terms={{ thai: invoice.paymentTerms, english: invoice.paymentTermsEn }} />
       <WarrantyInfo warranty={invoice.warranty} terms={{ thai: invoice.warrantyTerms, english: invoice.warrantyTermsEn }} />

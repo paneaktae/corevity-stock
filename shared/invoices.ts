@@ -209,6 +209,9 @@ export function invoiceBalanceMinor(
   return 0;
 }
 
+/** Note of the installment the system adds when a deposit invoice is marked paid; translated on screen. */
+export const REMAINING_BALANCE_NOTE = 'Remaining balance, recorded when marked paid';
+
 /** An open invoice that is overdue or due soon, for the dashboard and bell. */
 export type InvoiceReminder = {
   id: string;
